@@ -71,7 +71,21 @@
   .gloss{font-size:13px;color:var(--muted);margin:0 0 2px}
   .roman{font-size:12px;color:#6f757d;margin:0}
 
-  .meter{margin-top:16px}
+  .trow{display:flex;align-items:center;gap:10px;justify-content:space-between;margin-bottom:10px;flex-wrap:wrap}
+  .langs{display:flex;gap:6px}
+  .lang{font:inherit;font-size:12px;padding:5px 11px;border-radius:7px;border:1px solid var(--line);
+        background:transparent;color:var(--muted);cursor:pointer}
+  .lang.on{background:var(--ink);color:#141517;border-color:transparent}
+  .lang:hover{color:var(--ink)}
+  .transcript{
+    font-size:clamp(26px, 3.1vw, 37px);line-height:1.32;font-weight:600;letter-spacing:-.01em;
+    min-height:132px;max-height:330px;overflow-y:auto;
+    border-left:2px solid var(--accent);padding:2px 0 2px 14px;margin-bottom:14px;
+  }
+  .transcript .p{display:inline}
+  .transcript .ph{color:#5f656d;font-weight:400;font-size:15px}
+  .cur{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+  .meter{margin-top:14px}
   .meter .row{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);letter-spacing:.06em;text-transform:uppercase;margin-bottom:6px}
   .bar{height:4px;background:#22262b;border-radius:2px;overflow:hidden}
   .bar > i{display:block;height:100%;width:0%;background:var(--ok);transition:width .12s linear}
@@ -98,6 +112,18 @@
   .chip.on{border-color:var(--accent);color:var(--ink);background:#221e16}
   .chip.on .t{color:var(--accent)}
 
+  .modes{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+  .mode{font:inherit;font-size:13px;padding:7px 14px;border-radius:8px;border:1px solid var(--line);
+        background:transparent;color:var(--muted);cursor:pointer}
+  .mode:hover{background:var(--panel2);color:var(--ink)}
+  .mode.on{background:var(--ink);color:#141517;border-color:transparent}
+  .keyrow{display:flex;gap:8px;flex-wrap:wrap;margin:-6px 0 16px}
+  .keyrow.hide{display:none}
+  .keyrow input{
+    font:inherit;font-size:13px;padding:8px 11px;border-radius:8px;border:1px solid var(--line);
+    background:var(--panel);color:var(--ink);min-width:280px;flex:1
+  }
+  .keyrow button{font-size:13px;padding:8px 13px}
   footer{margin-top:22px;font-size:12px;color:var(--muted);display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center}
   footer .k{color:#666c74}
   details{margin-top:18px;font-size:13px;color:var(--muted)}
@@ -115,6 +141,17 @@
     <h1>Sign to Telugu <span class="sub">· counter prototype</span></h1>
     <div class="sub" style="margin-left:auto"><span class="dot" id="camdot"></span><span id="camstate">camera off</span></div>
   </header>
+
+  <div class="modes">
+    <button class="mode on" id="modelocal">Local (no key)</button>
+    <button class="mode" id="moded2">Decision 2 (needs key)</button>
+    <span class="sub" id="modestate">on device, nothing uploaded</span>
+  </div>
+  <div class="keyrow hide" id="keyrow">
+    <input id="keyfield" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your Gemini API key" />
+    <button class="ghost" id="keysave">Save in this browser</button>
+    <button class="ghost" id="keyclear">Clear key</button>
+  </div>
 
   <main>
     <section>
@@ -152,22 +189,25 @@
     </section>
 
     <aside class="panel">
-      <p class="label">Recognised</p>
-      <p class="sign" id="signName">nothing yet</p>
-      <p class="phrase te" id="phrase" aria-live="polite">&nbsp;</p>
-      <p class="gloss" id="gloss">hold a sign steady in front of the camera</p>
-      <p class="roman" id="roman"></p>
+      <div class="trow">
+        <p class="label" style="margin:0">Counter transcript</p>
+        <div class="langs">
+          <button class="lang on" id="langen">English</button>
+          <button class="lang" id="langte">తెలుగు</button>
+          <button class="ghost" id="clear" style="font-size:12px;padding:5px 11px">Clear</button>
+        </div>
+      </div>
+      <div class="transcript" id="transcript" aria-live="polite"></div>
+
+      <div class="cur">
+        <span class="sign" id="signName">nothing yet</span>
+        <span class="state" id="state">waiting for a hand</span>
+      </div>
 
       <div class="meter">
         <div class="row"><span>confidence</span><span id="confnum">0%</span></div>
         <div class="bar" id="bar"><i id="barfill"></i></div>
       </div>
-
-      <p class="state" id="state">waiting for a hand</p>
-
-      <hr />
-      <p class="label">Spoken</p>
-      <ul class="log" id="log"><li class="empty">nothing spoken yet</li></ul>
     </aside>
   </main>
 
@@ -175,6 +215,7 @@
     <span><span class="k">voice</span> <span id="voice">checking…</span></span>
     <span><span class="k">backend</span> <span id="backend">local geometry</span></span>
     <span><span class="k">frame</span> <span id="fps">-</span></span>
+    <span><span class="k">last confidence</span> <span id="lastconf">-</span></span>
   </footer>
 
 </div>
@@ -193,7 +234,12 @@ const CONFIG = {
   holdMinFrames: 2,        // ...and for at least this many frames, on slow machines
   cooldownMs: 1500,        // ignore the same sign again for this long
   repeatAfterMs: 1800,     // hand present but unreadable this long: ask to repeat
-  speechRate: 0.9
+  speechRate: 0.9,
+  lang: 'en',              // 'en' | 'te'
+  // Gemini Decisions API. Key stays in this browser (localStorage) and is sent only here.
+  d2Url: 'https://generativelanguage.googleapis.com/v1beta/decisions',
+  d2Model: 'gemini-decision-2',
+  d2MinIntervalMs: 500
 };
 
 /* ================================================================== *
@@ -278,8 +324,8 @@ const mean = (...xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
 /** Each sign scores 0..1 as a product of the conditions it needs. */
 const SCORERS = {
   WAIT:     (f) => mean(f.ext.index, f.ext.middle, f.ext.ring, f.ext.pinky) * (1 - 0.55 * f.pinch),
-  HELP:     (f) => (1 - f.four) * (1 - 0.55 * f.thumbUp),
-  YES:      (f) => mean(f.ext.thumb, f.thumbUp, 1 - f.four),
+  HELP:     (f) => (1 - f.four) * (1 - 0.85 * f.ext.thumb),
+  YES:      (f) => mean(f.ext.thumb, f.ext.thumb * f.thumbUp, 1 - f.four),
   NO:       (f) => mean(f.ext.index, f.ext.middle, 1 - f.ext.ring, 1 - f.ext.pinky, 1 - 0.6 * f.ext.thumb),
   MINUTE:   (f) => mean(f.ext.index, 1 - f.ext.middle, 1 - f.ext.ring, 1 - f.ext.pinky, 1 - 0.7 * f.ext.thumb),
   THANKS:   (f) => f.pinch * mean(f.ext.middle, f.ext.ring, f.ext.pinky),
@@ -321,38 +367,74 @@ function createLocalBackend() {
  * Flagged off. No key, no request. See notes.md for the swap steps.
  * ------------------------------------------------------------------ */
 function createDecision2Backend() {
-  const MIN_INTERVAL_MS = 500;   // 2 fps is plenty: a sign is held for ~1s
-  let lastSent = 0;
+  let lastSent = 0, lastError = '';
 
-  // Fill this in with your own transport. It must return:
-  //   { choice: <id> | 'none', probabilities: { <id>: 0..1 }, confidence: 0..1 }
-  async function requestDecision2(/* { imageDataUrl, question, options } */) {
-    throw new Error('Decision 2 backend is not configured. Fill in requestDecision2() first.');
+  // One frame plus the fixed option list, as a `choice` question.
+  // Returns { choice, probabilities, confidence } straight from the API.
+  async function requestDecision2({ imageDataUrl, question, criteria }) {
+    const key = getKey();
+    if (!key) throw new Error('no key');
+    const b64 = imageDataUrl.split(',')[1];
+    const body = {
+      model: CONFIG.d2Model,
+      input: [
+        { text: question },
+        { image: { mime_type: 'image/jpeg', data: b64 } }
+      ],
+      questions: {
+        sign: { type: 'choice', instructions: question, criteria }
+      }
+    };
+    const res = await fetch(CONFIG.d2Url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+      body: JSON.stringify(body)
+    });
+    if (!res.ok) {
+      const t = await res.text();
+      throw new Error('HTTP ' + res.status + ' ' + t.slice(0, 200));
+    }
+    const json = await res.json();
+    const ans = json.answers && json.answers.sign;
+    if (!ans) throw new Error('no answer in response');
+    return { choice: ans.choice, probabilities: ans.probabilities || {}, confidence: ans.confidence };
   }
 
   return {
-    name: 'decision 2 (not configured)',
+    name: 'decision 2',
     async classify(input) {
-      const now = Date.now();
-      if (now - lastSent < MIN_INTERVAL_MS) {
-        return { sign: null, confidence: 0, scores: {}, reason: 'frame skipped, rate limit' };
-      }
+      if (!getKey()) return { sign: null, confidence: 0, scores: {}, reason: 'no key' };
       if (!input || !input.hands || !input.hands.length) {
         return { sign: null, confidence: 0, scores: {}, reason: 'no hand, frame not sent' };
       }
+      const now = Date.now();
+      if (now - lastSent < CONFIG.d2MinIntervalMs) {
+        return { sign: null, confidence: 0, scores: {}, reason: 'frame skipped, rate limit' };
+      }
       lastSent = now;
-      const imageDataUrl = grabFrame(input.frame, 320);
-      const question = 'Which counter sign is this person making? Choose one.';
-      const options = input.options.map((s) => s.id);
-      const answer = await requestDecision2({ imageDataUrl, question, options });
-      const scores = answer.probabilities || {};
-      const sign = answer.choice && answer.choice !== 'none' ? answer.choice : null;
-      return {
-        sign,
-        confidence: sign ? clamp01(answer.confidence ?? (scores[sign] || 0)) : 0,
-        scores,
-        reason: `model chose ${answer.choice}`
-      };
+      const criteria = {};
+      for (const s of SIGNS) criteria[s.id] = s.gloss;
+      const t0 = performance.now();
+      try {
+        const ans = await requestDecision2({
+          imageDataUrl: grabFrame(input.frame, 480),
+          question: 'Which counter phrase is this person signing? Choose the single best match. Only one hand shape is being shown at a time.',
+          criteria
+        });
+        d2LastMs = Math.round(performance.now() - t0);
+        const scores = ans.probabilities || {};
+        const sign = ans.choice && scores[ans.choice] !== undefined ? ans.choice : (ans.choice || null);
+        return {
+          sign,
+          confidence: clamp01(ans.confidence ?? (scores[sign] || 0)),
+          scores,
+          reason: 'decision 2 chose ' + ans.choice
+        };
+      } catch (e) {
+        d2LastMs = Math.round(performance.now() - t0);
+        lastError = e.message;
+        throw e;
+      }
     }
   };
 }
@@ -366,6 +448,15 @@ function grabFrame(video, width) {
   return c.toDataURL('image/jpeg', 0.7);
 }
 
+let d2LastMs = 0, d2LastError = '';
+const KEY_STORE = 'signToTelugu.d2key';
+function getKey() {
+  try { return localStorage.getItem(KEY_STORE) || ''; } catch (e) { return ''; }
+}
+function setKey(v) {
+  try { v ? localStorage.setItem(KEY_STORE, v) : localStorage.removeItem(KEY_STORE); } catch (e) {}
+}
+
 const BACKENDS = { local: createLocalBackend(), decision2: createDecision2Backend() };
 /*CLASSIFIER>>*/
 
@@ -377,8 +468,8 @@ const video = $('cam');
 const overlay = $('overlay');
 const ctx2d = overlay.getContext('2d');
 
-const backend = BACKENDS[CONFIG.backend] || BACKENDS.local;
-$('backend').textContent = backend.name;
+let activeBackend = BACKENDS[CONFIG.backend] || BACKENDS.local;
+$('backend').textContent = activeBackend.name;
 
 /* ---- chips ---- */
 const chips = {};
@@ -391,32 +482,33 @@ for (const s of SIGNS) {
 }
 
 /* ---- voice ---- */
-let voices = [], teluguVoice = null, voiceReady = false;
+let voices = [], voice = null;
 function pickVoice() {
   voices = window.speechSynthesis ? speechSynthesis.getVoices() : [];
-  teluguVoice = voices.find((v) => /^te([-_]|$)/i.test(v.lang)) || null;
-  voiceReady = true;
+  const want = CONFIG.lang === 'te' ? /^te([-_]|$)/i : /^en([-_]|$)/i;
+  // prefer the local variant of the language, then any of that language
+  const pref = CONFIG.lang === 'te' ? /^te[-_]in/i : /^en[-_]in/i;
+  voice = voices.find((v) => pref.test(v.lang)) || voices.find((v) => want.test(v.lang)) || null;
   const el = $('voice');
   if (!window.speechSynthesis) { el.textContent = 'not supported in this browser'; return; }
-  if (teluguVoice) {
-    el.textContent = `${teluguVoice.name} (${teluguVoice.lang})`;
-  } else {
-    el.textContent = voices.length
-      ? `no Telugu voice on this device (${voices.length} others). Phrase shows, nothing speaks.`
-      : 'no speech voices on this device. Phrase shows, nothing speaks.';
-  }
+  if (voice) el.textContent = `${voice.name} (${voice.lang})`;
+  else el.textContent = voices.length
+    ? `no ${CONFIG.lang === 'te' ? 'Telugu' : 'English'} voice here. Phrase shows, nothing speaks.`
+    : 'no speech voices on this device. Phrase shows, nothing speaks.';
 }
+
+function phraseFor(sign) { return CONFIG.lang === 'te' ? sign.te : sign.en; }
 if (window.speechSynthesis) {
   pickVoice();
   speechSynthesis.onvoiceschanged = pickVoice;
 }
 
 function speak(text) {
-  if (!window.speechSynthesis || !teluguVoice) return false;
+  if (!window.speechSynthesis || !voice) return false;
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
-  u.voice = teluguVoice;
-  u.lang = teluguVoice.lang || 'te-IN';
+  u.voice = voice;
+  u.lang = voice.lang || (CONFIG.lang === 'te' ? 'te-IN' : 'en-IN');
   u.rate = CONFIG.speechRate;
   speechSynthesis.speak(u);
   return true;
@@ -467,36 +559,46 @@ function drawHands(hands) {
 
 /* ---- gate: the only place that decides to speak ---- */
 let streakSign = null, streak = 0, holdStart = 0, cooldownUntil = 0, lastCommit = null,
-    unstableSince = 0, spoken = 0, lastResult = null, detectMs = 0, lastCommitAt = 0;
+    unstableSince = 0, spoken = 0, lastResult = null, detectMs = 0, lastCommitAt = 0,
+    handDropped = true;
 
 function commit(sign, confidence) {
   const s = SIGNS.find((x) => x.id === sign);
   if (!s) return;
   lastCommit = s;
+  handDropped = false;
   lastCommitAt = Date.now();
   cooldownUntil = Date.now() + CONFIG.cooldownMs;
   streak = 0; streakSign = null; holdStart = 0; unstableSince = 0;
 
-  $('signName').textContent = `${s.en}`;
-  $('phrase').textContent = s.te;
-  $('gloss').textContent = s.gloss;
-  $('roman').textContent = s.roman;
+  const phrase = phraseFor(s);
+  $('signName').textContent = s.en;
+  appendPhrase(phrase);
+
+  const said = speak(phrase);
   $('state').classList.remove('repeat');
-  const said = speak(s.te);
-  $('state').textContent = said ? 'spoken' : 'spoken text unavailable (no Telugu voice)';
+  $('state').textContent = said ? 'spoken' : 'shown, no voice on this device';
 
   for (const k in chips) chips[k].classList.remove('on');
   chips[s.id].classList.add('on');
-
-  const li = document.createElement('li');
-  const t = new Date();
-  li.innerHTML = `<time>${String(t.getHours()).padStart(2,'0')}:${String(t.getMinutes()).padStart(2,'0')}:${String(t.getSeconds()).padStart(2,'0')}</time>` +
-                 `<span class="s">${s.en}</span><span class="te">${s.te}</span>`;
-  const log = $('log');
-  if (log.querySelector('.empty')) log.innerHTML = '';
-  log.prepend(li);
-  while (log.children.length > 5) log.lastChild.remove();
   spoken++;
+}
+
+function appendPhrase(text) {
+  const box = $('transcript');
+  const span = document.createElement('span');
+  span.className = 'p' + (CONFIG.lang === 'te' ? ' te' : '');
+  span.textContent = text + ' ';
+  box.appendChild(span);
+  box.scrollTop = box.scrollHeight;
+}
+
+function clearTranscript() {
+  $('transcript').innerHTML = '';
+  $('signName').textContent = 'nothing yet';
+  $('state').textContent = 'waiting for a hand';
+  lastCommit = null;
+  for (const k in chips) chips[k].classList.remove('on', 'pending');
 }
 
 function handleResult(res, handsPresent) {
@@ -505,10 +607,13 @@ function handleResult(res, handsPresent) {
   lastResult = res;
 
   $('confnum').textContent = Math.round(conf * 100) + '%';
+  $('lastconf').textContent = Math.round(conf * 100) + '%' +
+    (CONFIG.backend === 'decision2' && d2LastMs ? ' in ' + d2LastMs + ' ms' : '');
   $('barfill').style.width = Math.round(conf * 100) + '%';
   $('bar').classList.toggle('low', conf < CONFIG.confMin);
 
   if (!handsPresent) {
+    handDropped = true;
     streak = 0; streakSign = null; holdStart = 0; unstableSince = 0;
     $('state').classList.remove('repeat');
     $('state').textContent = 'waiting for a hand';
@@ -520,6 +625,13 @@ function handleResult(res, handsPresent) {
 
   if (now < cooldownUntil) {
     $('state').textContent = 'spoken. sign again when ready';
+    return;
+  }
+
+  // the same sign held up must not keep repeating: change sign, or drop the hand, to say it again
+  if (lastCommit && lastCommit.id === res.sign && !handDropped && now > cooldownUntil) {
+    for (const k in chips) chips[k].classList.remove('pending');
+    $('state').textContent = 'already said. change sign, or lower your hand';
     return;
   }
 
@@ -624,7 +736,7 @@ async function loop(ts) {
 
     drawHands(hands);
     try {
-      const res = await backend.classify({ hands, options: SIGNS, frame: video });
+      const res = await activeBackend.classify({ hands, options: SIGNS, frame: video });
       handleResult(res, hands.length > 0);
     } catch (e) {
       $('state').textContent = 'classifier error: ' + e.message;
@@ -642,11 +754,54 @@ async function loop(ts) {
   requestAnimationFrame(loop);
 }
 
+/* ---- mode switch and key field ---- */
+function setMode(mode) {
+  CONFIG.backend = mode;
+  activeBackend = BACKENDS[mode] || BACKENDS.local;
+  $('backend').textContent = activeBackend.name;
+  $('modelocal').classList.toggle('on', mode === 'local');
+  $('moded2').classList.toggle('on', mode === 'decision2');
+  $('keyrow').classList.toggle('hide', mode !== 'decision2');
+  if (mode === 'local') {
+    $('modestate').textContent = 'on device, nothing uploaded';
+  } else {
+    $('modestate').textContent = getKey()
+      ? 'frame plus the eight signs sent to gemini-decision-2'
+      : 'no key yet, nothing is sent';
+    $('keyfield').value = getKey() ? 'saved-key-placeholder' : '';
+  }
+}
+
+function setLang(lang) {
+  CONFIG.lang = lang;
+  $('langen').classList.toggle('on', lang === 'en');
+  $('langte').classList.toggle('on', lang === 'te');
+  pickVoice();
+}
+$('langen').addEventListener('click', () => setLang('en'));
+$('langte').addEventListener('click', () => setLang('te'));
+$('clear').addEventListener('click', clearTranscript);
+
+$('modelocal').addEventListener('click', () => setMode('local'));
+$('moded2').addEventListener('click', () => setMode('decision2'));
+$('keysave').addEventListener('click', () => {
+  const v = $('keyfield').value.trim();
+  if (!v || v === 'saved-key-placeholder') return;
+  setKey(v);
+  $('keyfield').value = 'saved-key-placeholder';
+  $('modestate').textContent = 'key saved in this browser only';
+});
+$('keyclear').addEventListener('click', () => {
+  setKey('');
+  $('keyfield').value = '';
+  $('modestate').textContent = 'key cleared, nothing is sent';
+});
+
 $('start').addEventListener('click', boot);
 
 // exposed for testing and for swapping a backend from the console
 window.__sign = {
-  CONFIG, SIGNS, BACKENDS, createLocalBackend, readHand, SCORERS, backend,
+  CONFIG, SIGNS, BACKENDS, createLocalBackend, readHand, SCORERS, setMode,
   state: () => ({
     last: lastCommit && lastCommit.id, spoken, streak, streakSign,
     detectMs: Math.round(detectMs), result: lastResult,
