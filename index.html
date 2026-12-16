@@ -1,0 +1,658 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Sign to Telugu · government counter prototype</title>
+<style>
+  :root{
+    --bg:#0e0f11;
+    --panel:#15171a;
+    --panel2:#1b1e22;
+    --line:#262a30;
+    --ink:#e9e7e2;
+    --muted:#8d939b;
+    --accent:#c8a15a;
+    --ok:#8fb37a;
+    --warn:#c8815a;
+    --radius:12px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:var(--bg);
+    color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,system-ui,sans-serif;
+    font-size:15px;
+    line-height:1.45;
+    -webkit-font-smoothing:antialiased;
+  }
+  .te{font-family:"Noto Sans Telugu","Nirmala UI","Gautami",system-ui,sans-serif}
+  .wrap{max-width:1140px;margin:0 auto;padding:22px 20px 40px}
+  header{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;margin-bottom:18px}
+  h1{font-size:17px;font-weight:600;margin:0;letter-spacing:-.01em}
+  .sub{font-size:13px;color:var(--muted)}
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--muted);display:inline-block;margin-right:7px;vertical-align:middle}
+  .dot.live{background:var(--ok)}
+  .dot.warn{background:var(--warn)}
+
+  main{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:20px;align-items:start}
+  @media (max-width:860px){ main{grid-template-columns:1fr} }
+
+  .stage{
+    position:relative;
+    aspect-ratio:4/3;
+    background:#000;
+    border:1px solid var(--line);
+    border-radius:var(--radius);
+    overflow:hidden;
+  }
+  #cam{width:100%;height:100%;object-fit:cover;display:block;transform:scaleX(-1)}
+  #overlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+  .veil{
+    position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    gap:14px;background:rgba(10,11,12,.92);text-align:center;padding:24px;
+  }
+  .veil.hide{display:none}
+  .veil p{margin:0;color:var(--muted);font-size:13px;max-width:38ch}
+  button{
+    font:inherit;font-size:14px;font-weight:500;color:#141517;background:var(--ink);
+    border:1px solid transparent;border-radius:9px;padding:10px 18px;cursor:pointer;
+  }
+  button:hover{background:#fff}
+  button.ghost{background:transparent;color:var(--ink);border-color:var(--line)}
+  button.ghost:hover{background:var(--panel2)}
+  button:disabled{opacity:.5;cursor:default}
+
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:18px 18px 16px}
+  .label{font-size:11px;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);margin:0 0 10px}
+  .sign{font-size:20px;font-weight:600;letter-spacing:-.01em;margin:0 0 2px}
+  .phrase{font-size:38px;line-height:1.2;font-weight:600;margin:6px 0 4px;min-height:48px;letter-spacing:0}
+  .gloss{font-size:13px;color:var(--muted);margin:0 0 2px}
+  .roman{font-size:12px;color:#6f757d;margin:0}
+
+  .meter{margin-top:16px}
+  .meter .row{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);letter-spacing:.06em;text-transform:uppercase;margin-bottom:6px}
+  .bar{height:4px;background:#22262b;border-radius:2px;overflow:hidden}
+  .bar > i{display:block;height:100%;width:0%;background:var(--ok);transition:width .12s linear}
+  .bar.low > i{background:var(--warn)}
+
+  .state{font-size:13px;color:var(--muted);margin-top:14px;min-height:19px}
+  .state.repeat{color:var(--warn)}
+
+  hr{border:0;border-top:1px solid var(--line);margin:16px 0 14px}
+  .log{list-style:none;margin:0;padding:0;font-size:13px}
+  .log li{display:flex;gap:10px;padding:5px 0;border-bottom:1px solid rgba(38,42,48,.55)}
+  .log li:last-child{border-bottom:0}
+  .log time{color:#666c74;font-variant-numeric:tabular-nums;font-size:12px;padding-top:1px}
+  .log .s{color:var(--muted);min-width:74px}
+  .log .empty{color:#5f656d;border:0}
+
+  .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+  .chip{
+    border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-size:12.5px;color:var(--muted);
+    background:var(--panel);display:flex;align-items:center;gap:8px;transition:all .12s ease;
+  }
+  .chip .t{color:#71777f;font-size:12px}
+  .chip.pending{border-color:#4a4636;color:var(--ink)}
+  .chip.on{border-color:var(--accent);color:var(--ink);background:#221e16}
+  .chip.on .t{color:var(--accent)}
+
+  footer{margin-top:22px;font-size:12px;color:var(--muted);display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center}
+  footer .k{color:#666c74}
+  details{margin-top:18px;font-size:13px;color:var(--muted)}
+  details summary{cursor:pointer;color:var(--muted);font-size:12px;letter-spacing:.06em;text-transform:uppercase}
+  details .body{margin-top:10px;color:#9aa0a8;line-height:1.55;max-width:70ch}
+  details table{border-collapse:collapse;margin-top:8px;font-size:13px}
+  details td{padding:3px 16px 3px 0;vertical-align:top}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;color:#a9b0b8}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <h1>Sign to Telugu <span class="sub">· counter prototype</span></h1>
+    <div class="sub" style="margin-left:auto"><span class="dot" id="camdot"></span><span id="camstate">camera off</span></div>
+  </header>
+
+  <main>
+    <section>
+      <div class="stage">
+        <video id="cam" playsinline muted autoplay></video>
+        <canvas id="overlay"></canvas>
+        <div class="veil" id="veil">
+          <p id="veilmsg">Point the camera at your hand. Nothing leaves this device.</p>
+          <button id="start">Start camera</button>
+        </div>
+      </div>
+
+      <div class="chips" id="chips"></div>
+
+      <details>
+        <summary>What it recognises, and what it does not</summary>
+        <div class="body">
+          Eight static hand shapes, one hand, held steady for about a quarter second. Each one speaks a Telugu
+          phrase for the person behind the counter. These are sign-inspired counter phrases, not full Indian
+          Sign Language: real ISL is grammar-heavy, two-handed and moves. Signs that needed motion or the face
+          (the nodding fist for "yes", the two-handed "help" and "name") are approximated here or left out on
+          purpose, so nothing is spoken that was not actually signed.
+          <table>
+            <tr><td>Open palm, fingers up</td><td class="te">ఆగండి</td><td>wait</td></tr>
+            <tr><td>Fist</td><td class="te">సహాయం కావాలి</td><td>I need help</td></tr>
+            <tr><td>Thumb up</td><td class="te">అవును</td><td>yes</td></tr>
+            <tr><td>Index + middle (V)</td><td class="te">కాదు</td><td>no</td></tr>
+            <tr><td>Index finger only</td><td class="te">ఒక్క నిమిషం</td><td>one minute</td></tr>
+            <tr><td>Thumb and index tips touching</td><td class="te">ధన్యవాదాలు</td><td>thank you</td></tr>
+            <tr><td>Thumb + index apart (L)</td><td class="te">ఆసుపత్రి ఎక్కడ ఉంది?</td><td>where is the hospital?</td></tr>
+            <tr><td>Thumb + little finger</td><td class="te">నీళ్ళు కావాలి</td><td>I want water</td></tr>
+          </table>
+        </div>
+      </details>
+    </section>
+
+    <aside class="panel">
+      <p class="label">Recognised</p>
+      <p class="sign" id="signName">nothing yet</p>
+      <p class="phrase te" id="phrase" aria-live="polite">&nbsp;</p>
+      <p class="gloss" id="gloss">hold a sign steady in front of the camera</p>
+      <p class="roman" id="roman"></p>
+
+      <div class="meter">
+        <div class="row"><span>confidence</span><span id="confnum">0%</span></div>
+        <div class="bar" id="bar"><i id="barfill"></i></div>
+      </div>
+
+      <p class="state" id="state">waiting for a hand</p>
+
+      <hr />
+      <p class="label">Spoken</p>
+      <ul class="log" id="log"><li class="empty">nothing spoken yet</li></ul>
+    </aside>
+  </main>
+
+  <footer>
+    <span><span class="k">voice</span> <span id="voice">checking…</span></span>
+    <span><span class="k">backend</span> <span id="backend">local geometry</span></span>
+    <span><span class="k">frame</span> <span id="fps">-</span></span>
+  </footer>
+
+</div>
+
+<script type="module">
+/* ------------------------------------------------------------------ *
+ * Config. Everything a swap or a tune would touch lives here.
+ * ------------------------------------------------------------------ */
+const CONFIG = {
+  backend: 'local',        // 'local' | 'decision2'
+  modelUrl: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
+  wasmRoot: 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.4.0/wasm',
+  visionUrl: 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.4.0/vision_bundle.mjs',
+  confMin: 0.62,           // below this nothing is spoken, ever
+  holdMs: 260,             // a sign must stay readable this long before it counts
+  holdMinFrames: 2,        // ...and for at least this many frames, on slow machines
+  cooldownMs: 1500,        // ignore the same sign again for this long
+  repeatAfterMs: 1800,     // hand present but unreadable this long: ask to repeat
+  speechRate: 0.9
+};
+
+/* ================================================================== *
+ * SIGN CLASSIFIER  ·  swap point
+ * ------------------------------------------------------------------
+ * One interface, two interchangeable backends:
+ *
+ *   backend.name                       string
+ *   await backend.classify(input)      -> Result
+ *
+ *   input = {
+ *     hands: [ { landmarks:[{x,y,z} x21], handedness:'Left'|'Right', score:0..1 } ],
+ *     options: [ {id, te, roman, en, gloss} ],
+ *     frame: HTMLVideoElement | null     // only the frame-based backend uses this
+ *   }
+ *
+ *   Result = {
+ *     sign: string | null,   // id from options, or null for "no sign"
+ *     confidence: 0..1,
+ *     scores: { [id]: 0..1 },
+ *     reason: string
+ *   }
+ *
+ * The gate (hold frames, cooldown, please-repeat) lives outside this block,
+ * so a backend swap cannot skip it. A backend that returns low confidence
+ * makes the UI ask for a repeat; it can never cause a wrong phrase to speak.
+ * ================================================================== */
+/*<<CLASSIFIER*/
+const SIGNS = [
+  { id:'WAIT',    te:'ఆగండి',                 roman:'aagandi',                  en:'wait',                  gloss:'please wait' },
+  { id:'HELP',    te:'సహాయం కావాలి',           roman:'sahayam kavali',           en:'I need help',           gloss:'help' },
+  { id:'YES',     te:'అవును',                  roman:'avunu',                    en:'yes',                   gloss:'yes' },
+  { id:'NO',      te:'కాదు',                   roman:'kaadu',                    en:'no',                    gloss:'no' },
+  { id:'MINUTE',  te:'ఒక్క నిమిషం',             roman:'okka nimisham',            en:'one minute',            gloss:'just a minute' },
+  { id:'THANKS',  te:'ధన్యవాదాలు',             roman:'dhanyavaadaalu',           en:'thank you',             gloss:'thank you' },
+  { id:'HOSPITAL',te:'ఆసుపత్రి ఎక్కడ ఉంది?',    roman:'aasupatri ekkada undi?',   en:'where is the hospital?', gloss:'hospital' },
+  { id:'WATER',   te:'నీళ్ళు కావాలి',           roman:'neellu kavali',            en:'I want water',          gloss:'water' }
+];
+
+const FINGERS = {
+  thumb:  { mcp:2,  pip:3,  tip:4  },
+  index:  { mcp:5,  pip:6,  tip:8  },
+  middle: { mcp:9,  pip:10, tip:12 },
+  ring:   { mcp:13, pip:14, tip:16 },
+  pinky:  { mcp:17, pip:18, tip:20 }
+};
+
+const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+const d2 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+function angleAt(a, b, c) {                      // degrees at b
+  const v1x = a.x - b.x, v1y = a.y - b.y;
+  const v2x = c.x - b.x, v2y = c.y - b.y;
+  const n1 = Math.hypot(v1x, v1y) || 1e-6;
+  const n2 = Math.hypot(v2x, v2y) || 1e-6;
+  const cos = Math.max(-1, Math.min(1, (v1x * v2x + v1y * v2y) / (n1 * n2)));
+  return Math.acos(cos) * 180 / Math.PI;
+}
+
+/** Turn 21 landmarks into a small, readable feature set. */
+function readHand(landmarks) {
+  const lm = landmarks;
+  const palm = Math.max(d2(lm[0], lm[9]), 1e-6);   // wrist to middle knuckle: the scale unit
+  const ext = {};
+  for (const [name, f] of Object.entries(FINGERS)) {
+    const reach = d2(lm[0], lm[f.tip]) / Math.max(d2(lm[0], lm[f.mcp]), 1e-6);
+    const straight = angleAt(lm[f.mcp], lm[f.pip], lm[f.tip]);
+    // two independent cues, averaged, so one bad joint cannot decide a sign
+    const sReach = clamp01((reach - 1.15) / 0.60);
+    const sAngle = clamp01((straight - 105) / 60);
+    ext[name] = 0.55 * sReach + 0.45 * sAngle;
+  }
+  const tipGap = d2(lm[4], lm[8]) / palm;          // thumb tip to index tip, palm units
+  const pinch = clamp01((0.72 - tipGap) / 0.42);   // 1 = tips touching
+  const thumbUp = clamp01((lm[2].y - lm[4].y) / palm * 1.4); // 1 = thumb points up the image
+  const four = (ext.index + ext.middle + ext.ring + ext.pinky) / 4;
+  return { ext, pinch, thumbUp, four, palm, tipGap };
+}
+
+const mean = (...xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
+
+/** Each sign scores 0..1 as a product of the conditions it needs. */
+const SCORERS = {
+  WAIT:     (f) => mean(f.ext.index, f.ext.middle, f.ext.ring, f.ext.pinky) * (1 - 0.55 * f.pinch),
+  HELP:     (f) => (1 - f.four) * (1 - 0.55 * f.thumbUp),
+  YES:      (f) => mean(f.ext.thumb, f.thumbUp, 1 - f.four),
+  NO:       (f) => mean(f.ext.index, f.ext.middle, 1 - f.ext.ring, 1 - f.ext.pinky, 1 - 0.6 * f.ext.thumb),
+  MINUTE:   (f) => mean(f.ext.index, 1 - f.ext.middle, 1 - f.ext.ring, 1 - f.ext.pinky, 1 - 0.7 * f.ext.thumb),
+  THANKS:   (f) => f.pinch * mean(f.ext.middle, f.ext.ring, f.ext.pinky),
+  HOSPITAL: (f) => mean(f.ext.thumb, f.ext.index, 1 - f.ext.middle, 1 - f.ext.ring, 1 - f.ext.pinky) * (1 - 0.7 * f.pinch),
+  WATER:    (f) => mean(f.ext.thumb, 1 - f.ext.index, 1 - f.ext.middle, 1 - f.ext.ring, f.ext.pinky)
+};
+
+function createLocalBackend() {
+  return {
+    name: 'local geometry',
+    // Synchronous work, wrapped in a promise so both backends look the same.
+    async classify(input) {
+      const hands = (input && input.hands) || [];
+      if (!hands.length) {
+        return { sign: null, confidence: 0, scores: {}, reason: 'no hand in view' };
+      }
+      // biggest hand wins if two are visible
+      const hand = hands.slice().sort((a, b) => (b.score || 0) - (a.score || 0))[0];
+      const f = readHand(hand.landmarks);
+
+      const scores = {};
+      for (const s of SIGNS) scores[s.id] = clamp01(SCORERS[s.id](f));
+
+      const ranked = Object.entries(scores).sort((a, b) => b[1] - a[1]);
+      const [bestId, best] = ranked[0];
+      const second = ranked[1] ? ranked[1][1] : 0;
+      // confidence = how well it fits the winner, and how much it beats the runner up
+      const fit = clamp01((best - 0.50) / 0.50);
+      const margin = clamp01((best - second) / 0.25);
+      const confidence = clamp01(fit * margin);
+      const reason = `${bestId} fit ${best.toFixed(2)}, runner up ${ranked[1] ? ranked[1][0] : 'none'} ${second.toFixed(2)}`;
+      return { sign: confidence > 0 ? bestId : null, confidence, scores, reason };
+    }
+  };
+}
+
+/* ------------------------------------------------------------------ *
+ * Decision 2 backend: image in, one choice out of the fixed list.
+ * Flagged off. No key, no request. See notes.md for the swap steps.
+ * ------------------------------------------------------------------ */
+function createDecision2Backend() {
+  const MIN_INTERVAL_MS = 500;   // 2 fps is plenty: a sign is held for ~1s
+  let lastSent = 0;
+
+  // Fill this in with your own transport. It must return:
+  //   { choice: <id> | 'none', probabilities: { <id>: 0..1 }, confidence: 0..1 }
+  async function requestDecision2(/* { imageDataUrl, question, options } */) {
+    throw new Error('Decision 2 backend is not configured. Fill in requestDecision2() first.');
+  }
+
+  return {
+    name: 'decision 2 (not configured)',
+    async classify(input) {
+      const now = Date.now();
+      if (now - lastSent < MIN_INTERVAL_MS) {
+        return { sign: null, confidence: 0, scores: {}, reason: 'frame skipped, rate limit' };
+      }
+      if (!input || !input.hands || !input.hands.length) {
+        return { sign: null, confidence: 0, scores: {}, reason: 'no hand, frame not sent' };
+      }
+      lastSent = now;
+      const imageDataUrl = grabFrame(input.frame, 320);
+      const question = 'Which counter sign is this person making? Choose one.';
+      const options = input.options.map((s) => s.id);
+      const answer = await requestDecision2({ imageDataUrl, question, options });
+      const scores = answer.probabilities || {};
+      const sign = answer.choice && answer.choice !== 'none' ? answer.choice : null;
+      return {
+        sign,
+        confidence: sign ? clamp01(answer.confidence ?? (scores[sign] || 0)) : 0,
+        scores,
+        reason: `model chose ${answer.choice}`
+      };
+    }
+  };
+}
+
+function grabFrame(video, width) {
+  if (!video) return null;
+  const c = document.createElement('canvas');
+  c.width = width;
+  c.height = Math.round(width * video.videoHeight / video.videoWidth) || width;
+  c.getContext('2d').drawImage(video, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.7);
+}
+
+const BACKENDS = { local: createLocalBackend(), decision2: createDecision2Backend() };
+/*CLASSIFIER>>*/
+
+/* ------------------------------------------------------------------ *
+ * Page wiring. Everything below is UI; it never decides a sign.
+ * ------------------------------------------------------------------ */
+const $ = (id) => document.getElementById(id);
+const video = $('cam');
+const overlay = $('overlay');
+const ctx2d = overlay.getContext('2d');
+
+const backend = BACKENDS[CONFIG.backend] || BACKENDS.local;
+$('backend').textContent = backend.name;
+
+/* ---- chips ---- */
+const chips = {};
+for (const s of SIGNS) {
+  const el = document.createElement('div');
+  el.className = 'chip';
+  el.innerHTML = `<span>${s.en}</span><span class="t te">${s.te}</span>`;
+  $('chips').appendChild(el);
+  chips[s.id] = el;
+}
+
+/* ---- voice ---- */
+let voices = [], teluguVoice = null, voiceReady = false;
+function pickVoice() {
+  voices = window.speechSynthesis ? speechSynthesis.getVoices() : [];
+  teluguVoice = voices.find((v) => /^te([-_]|$)/i.test(v.lang)) || null;
+  voiceReady = true;
+  const el = $('voice');
+  if (!window.speechSynthesis) { el.textContent = 'not supported in this browser'; return; }
+  if (teluguVoice) {
+    el.textContent = `${teluguVoice.name} (${teluguVoice.lang})`;
+  } else {
+    el.textContent = voices.length
+      ? `no Telugu voice on this device (${voices.length} others). Phrase shows, nothing speaks.`
+      : 'no speech voices on this device. Phrase shows, nothing speaks.';
+  }
+}
+if (window.speechSynthesis) {
+  pickVoice();
+  speechSynthesis.onvoiceschanged = pickVoice;
+}
+
+function speak(text) {
+  if (!window.speechSynthesis || !teluguVoice) return false;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.voice = teluguVoice;
+  u.lang = teluguVoice.lang || 'te-IN';
+  u.rate = CONFIG.speechRate;
+  speechSynthesis.speak(u);
+  return true;
+}
+
+/* ---- landmarks ---- */
+const CONN = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],
+              [9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+
+function drawHands(hands) {
+  const cw = overlay.clientWidth || overlay.width;
+  const ch = overlay.clientHeight || overlay.height;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  if (overlay.width !== Math.round(cw * dpr) || overlay.height !== Math.round(ch * dpr)) {
+    overlay.width = Math.round(cw * dpr);
+    overlay.height = Math.round(ch * dpr);
+  }
+  const w = overlay.width, h = overlay.height;
+  ctx2d.setTransform(1, 0, 0, 1, 0, 0);
+  ctx2d.clearRect(0, 0, w, h);
+  if (!hands || !hands.length) return;
+
+  // video is drawn with object-fit: cover and mirrored, so reproduce that mapping
+  const vw = video.videoWidth || 4, vh = video.videoHeight || 3;
+  const scale = Math.max(w / vw, h / vh);
+  const ox = (w - vw * scale) / 2;
+  const oy = (h - vh * scale) / 2;
+  const px = (p) => [(1 - p.x) * vw * scale + ox, p.y * vh * scale + oy];
+
+  const primary = hands.slice().sort((a, b) => (b.score || 0) - (a.score || 0))[0];
+  for (const hand of hands) {
+    const isPrimary = hand === primary;
+    const lm = hand.landmarks;
+    ctx2d.lineWidth = Math.max(1.5, w / 420) * (isPrimary ? 1.6 : 1);
+    ctx2d.strokeStyle = isPrimary ? 'rgba(200,161,90,.95)' : 'rgba(140,148,156,.35)';
+    for (const [a, b] of CONN) {
+      const [x1, y1] = px(lm[a]), [x2, y2] = px(lm[b]);
+      ctx2d.beginPath(); ctx2d.moveTo(x1, y1); ctx2d.lineTo(x2, y2); ctx2d.stroke();
+    }
+    ctx2d.fillStyle = isPrimary ? 'rgba(240,238,233,.95)' : 'rgba(150,157,165,.4)';
+    for (const p of lm) {
+      const [x, y] = px(p);
+      ctx2d.beginPath(); ctx2d.arc(x, y, Math.max(1.8, w / 300), 0, Math.PI * 2); ctx2d.fill();
+    }
+  }
+  return readHand(primary.landmarks);
+}
+
+/* ---- gate: the only place that decides to speak ---- */
+let streakSign = null, streak = 0, holdStart = 0, cooldownUntil = 0, lastCommit = null,
+    unstableSince = 0, spoken = 0, lastResult = null, detectMs = 0, lastCommitAt = 0;
+
+function commit(sign, confidence) {
+  const s = SIGNS.find((x) => x.id === sign);
+  if (!s) return;
+  lastCommit = s;
+  lastCommitAt = Date.now();
+  cooldownUntil = Date.now() + CONFIG.cooldownMs;
+  streak = 0; streakSign = null; holdStart = 0; unstableSince = 0;
+
+  $('signName').textContent = `${s.en}`;
+  $('phrase').textContent = s.te;
+  $('gloss').textContent = s.gloss;
+  $('roman').textContent = s.roman;
+  $('state').classList.remove('repeat');
+  const said = speak(s.te);
+  $('state').textContent = said ? 'spoken' : 'spoken text unavailable (no Telugu voice)';
+
+  for (const k in chips) chips[k].classList.remove('on');
+  chips[s.id].classList.add('on');
+
+  const li = document.createElement('li');
+  const t = new Date();
+  li.innerHTML = `<time>${String(t.getHours()).padStart(2,'0')}:${String(t.getMinutes()).padStart(2,'0')}:${String(t.getSeconds()).padStart(2,'0')}</time>` +
+                 `<span class="s">${s.en}</span><span class="te">${s.te}</span>`;
+  const log = $('log');
+  if (log.querySelector('.empty')) log.innerHTML = '';
+  log.prepend(li);
+  while (log.children.length > 5) log.lastChild.remove();
+  spoken++;
+}
+
+function handleResult(res, handsPresent) {
+  const now = Date.now();
+  const conf = res.confidence || 0;
+  lastResult = res;
+
+  $('confnum').textContent = Math.round(conf * 100) + '%';
+  $('barfill').style.width = Math.round(conf * 100) + '%';
+  $('bar').classList.toggle('low', conf < CONFIG.confMin);
+
+  if (!handsPresent) {
+    streak = 0; streakSign = null; holdStart = 0; unstableSince = 0;
+    $('state').classList.remove('repeat');
+    $('state').textContent = 'waiting for a hand';
+    for (const k in chips) chips[k].classList.remove('pending');
+    return;
+  }
+
+  for (const k in chips) chips[k].classList.remove('pending');
+
+  if (now < cooldownUntil) {
+    $('state').textContent = 'spoken. sign again when ready';
+    return;
+  }
+
+  const usable = res.sign && conf >= CONFIG.confMin;
+  if (usable) {
+    if (res.sign === streakSign) streak++;
+    else { streakSign = res.sign; streak = 1; holdStart = now; }
+    chips[res.sign].classList.add('pending');
+    unstableSince = 0;
+    $('state').classList.remove('repeat');
+    const held = now - holdStart;
+    if (held >= CONFIG.holdMs && streak >= CONFIG.holdMinFrames) {
+      commit(res.sign, conf);
+    } else {
+      $('state').textContent = 'reading, hold it';
+    }
+  } else {
+    streak = 0; streakSign = null; holdStart = 0;
+    if (!unstableSince) unstableSince = now;
+    if (now - unstableSince > CONFIG.repeatAfterMs) {
+      $('state').classList.add('repeat');
+      $('state').textContent = 'again? not sure what that was';
+    } else {
+      $('state').textContent = 'reading hand';
+    }
+  }
+}
+
+/* ---- camera + loop ---- */
+let landmarker = null, running = false, lastVideoTime = -1, busy = false;
+let frames = 0, fpsAt = 0;
+
+async function boot() {
+  const btn = $('start');
+  btn.disabled = true;
+  btn.textContent = 'Loading hand tracker…';
+  try {
+    const { FilesetResolver, HandLandmarker } = await import(CONFIG.visionUrl);
+    const fileset = await FilesetResolver.forVisionTasks(CONFIG.wasmRoot);
+    const opts = (delegate) => ({
+      baseOptions: { modelAssetPath: CONFIG.modelUrl, delegate },
+      runningMode: 'VIDEO',
+      numHands: 2,
+      minHandDetectionConfidence: 0.5,
+      minHandPresenceConfidence: 0.5,
+      minTrackingConfidence: 0.5
+    });
+    try {
+      landmarker = await HandLandmarker.createFromOptions(fileset, opts('GPU'));
+    } catch (e) {
+      landmarker = await HandLandmarker.createFromOptions(fileset, opts('CPU'));
+    }
+
+    btn.textContent = 'Starting camera…';
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } },
+      audio: false
+    });
+    video.srcObject = stream;
+    await video.play();
+    overlay.width = video.videoWidth || 960;
+    overlay.height = video.videoHeight || 720;
+
+    $('veil').classList.add('hide');
+    $('camdot').classList.add('live');
+    $('camstate').textContent = 'camera live, tracking locally';
+    running = true;
+    requestAnimationFrame(loop);
+  } catch (err) {
+    btn.disabled = false;
+    btn.textContent = 'Try again';
+    $('veilmsg').textContent = describeError(err);
+    $('camdot').classList.add('warn');
+    $('camstate').textContent = 'camera not running';
+  }
+}
+
+function describeError(err) {
+  const n = (err && err.name) || '';
+  if (n === 'NotAllowedError') return 'Camera permission was blocked. Allow it in the address bar and reload.';
+  if (n === 'NotFoundError') return 'No camera found on this device.';
+  if (n === 'NotReadableError') return 'The camera is busy in another app. Close it and try again.';
+  return (err && err.message) || 'Could not start the camera.';
+}
+
+async function loop(ts) {
+  if (!running) return;
+  if (video.readyState >= 2 && video.currentTime !== lastVideoTime && !busy) {
+    lastVideoTime = video.currentTime;
+    busy = true;
+    let hands = [];
+    try {
+      const t0 = performance.now();
+      const out = landmarker.detectForVideo(video, ts);
+      detectMs = performance.now() - t0;
+      hands = (out.landmarks || []).map((landmarks, i) => ({
+        landmarks,
+        handedness: out.handedness && out.handedness[i] && out.handedness[i][0] ? out.handedness[i][0].categoryName : '?',
+        score: out.handedness && out.handedness[i] && out.handedness[i][0] ? out.handedness[i][0].score : 1
+      }));
+    } catch (e) { /* a dropped frame is not worth a crash */ }
+
+    drawHands(hands);
+    try {
+      const res = await backend.classify({ hands, options: SIGNS, frame: video });
+      handleResult(res, hands.length > 0);
+    } catch (e) {
+      $('state').textContent = 'classifier error: ' + e.message;
+    }
+    busy = false;
+
+    frames++;
+    const now = performance.now();
+    if (!fpsAt) fpsAt = now;
+    if (now - fpsAt > 500) {
+      $('fps').textContent = Math.round(detectMs) + ' ms';
+      frames = 0; fpsAt = now;
+    }
+  }
+  requestAnimationFrame(loop);
+}
+
+$('start').addEventListener('click', boot);
+
+// exposed for testing and for swapping a backend from the console
+window.__sign = {
+  CONFIG, SIGNS, BACKENDS, createLocalBackend, readHand, SCORERS, backend,
+  state: () => ({
+    last: lastCommit && lastCommit.id, spoken, streak, streakSign,
+    detectMs: Math.round(detectMs), result: lastResult,
+    msSinceLastCommit: lastCommit ? Date.now() - lastCommitAt : null
+  })
+};
+</script>
+</body>
+</html>
