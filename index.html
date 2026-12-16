@@ -606,6 +606,16 @@ function handleResult(res, handsPresent) {
   const conf = res.confidence || 0;
   lastResult = res;
 
+  if (CONFIG.backend === 'decision2' && !getKey()) {
+    $('confnum').textContent = '0%';
+    $('barfill').style.width = '0%';
+    $('lastconf').textContent = '-';
+    $('state').classList.remove('repeat');
+    $('state').textContent = 'paste a key to turn on decision 2';
+    for (const k in chips) chips[k].classList.remove('pending');
+    return;
+  }
+
   $('confnum').textContent = Math.round(conf * 100) + '%';
   $('lastconf').textContent = Math.round(conf * 100) + '%' +
     (CONFIG.backend === 'decision2' && d2LastMs ? ' in ' + d2LastMs + ' ms' : '');
