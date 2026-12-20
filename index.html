@@ -693,6 +693,11 @@ function handleResult(res, handsPresent) {
 /* ---- camera + loop ---- */
 let landmarker = null, running = false, lastVideoTime = -1, busy = false;
 let frames = 0, fpsAt = 0;
+// A GPU delegate that initialises but then never sees a hand is a real failure on some
+// machines (software rendering, some Android WebViews). It throws nothing, so the only
+// symptom is a page that waits forever. Watch for it and drop to CPU once.
+let makeLandmarker = null, usingCpu = false, emptyFrames = 0;
+const EMPTY_FRAMES_BEFORE_CPU = 60;
 
 async function boot() {
   const btn = $('start');
@@ -709,11 +714,14 @@ async function boot() {
       minHandPresenceConfidence: 0.5,
       minTrackingConfidence: 0.5
     });
+    makeLandmarker = (delegate) => HandLandmarker.createFromOptions(fileset, opts(delegate));
     try {
-      landmarker = await HandLandmarker.createFromOptions(fileset, opts('GPU'));
+      landmarker = await makeLandmarker('GPU');
     } catch (e) {
-      landmarker = await HandLandmarker.createFromOptions(fileset, opts('CPU'));
+      usingCpu = true;
+      landmarker = await makeLandmarker('CPU');
     }
+    $('backend').textContent = activeBackend.name + (usingCpu ? ' · cpu' : '');
 
     btn.textContent = 'Starting camera…';
     const stream = await navigator.mediaDevices.getUserMedia({
@@ -765,6 +773,20 @@ async function loop(ts) {
     } catch (e) { /* a dropped frame is not worth a crash */ }
 
     drawHands(hands);
+
+    // Nothing detected for a while on a GPU delegate: try the CPU delegate once.
+    if (hands.length) {
+      emptyFrames = 0;
+    } else if (!usingCpu && ++emptyFrames > EMPTY_FRAMES_BEFORE_CPU && makeLandmarker) {
+      usingCpu = true;
+      try {
+        const next = await makeLandmarker('CPU');
+        if (landmarker && landmarker.close) landmarker.close();
+        landmarker = next;
+        $('backend').textContent = activeBackend.name + ' · cpu';
+      } catch (e) { /* keep the GPU one and carry on */ }
+    }
+
     try {
       const res = await activeBackend.classify({ hands, options: SIGNS, frame: video });
       handleResult(res, hands.length > 0);
