@@ -151,7 +151,7 @@
 
   <div class="modes">
     <button class="mode on" id="modelocal">Local (offline)</button>
-    <button class="mode" id="moded2">Gemini (frames + sentences)</button>
+    <button class="mode" id="moded2">Gemini when unsure</button>
     <span class="sub" id="modestate">on device, nothing uploaded, sentence built by local rules</span>
   </div>
   <div class="keyrow hide" id="keyrow">
@@ -200,9 +200,12 @@
           sign that was not made. If its answer mentions a sign you did not sign, or drops one, the page
           throws that answer away and shows the local line instead, labelled as such.</p>
           <p style="margin-top:14px">The two modes differ in what leaves the phone. Local mode sends nothing:
-          the hand points are read in the browser and the sentence is built on the device. Gemini mode sends
-          one still frame every 0.8 seconds, through a small proxy, to Google's Gemini Decision 2 model, which
-          answers with one of the eight phrases and a probability, and sends the sequence of glosses to Gemini
+          the hand points are read in the browser and the sentence is built on the device. Gemini mode reads
+          every frame on the device in exactly the same way, and sends a frame only when that reading is
+          genuinely unsure, meaning the best shape scores under 72 percent or two shapes are close. A clear
+          sign is answered on the device with no network at all. The frame that is sent is cropped to the
+          hand, shrunk to 256 pixels wide and encoded as a small JPEG, at most one every 0.9 seconds, and it
+          goes through a small proxy to Google's Gemini Decision 2 model. The gloss sequence goes to Gemini
           for the sentence. The proxy holds the API key, so there is no key in this page.
           On the free tier Google says the images and prompts may be used to improve its products, so treat
           Gemini mode as a public camera, not a private one.</p>
@@ -269,8 +272,15 @@ const CONFIG = {
   d2Model: 'gemini-decision-2',
   d2Proxy: 'https://proxy-alpha-steel.vercel.app/api/decide',   // holds the key; see NOTES.md
   d2Key: '',               // only for a private deployment that talks to Google directly
-  d2MinIntervalMs: 800,    // ~75 frames a minute: well inside the free tier's 200 rpm / 50k tpm
+  d2MinIntervalMs: 800,    // legacy pacing for the old send-every-frame loop
   d2MaxIntervalMs: 30000,
+  // Gemini mode reads every frame on the device first, exactly as Local mode does, and
+  // only spends a network round trip when that reading is genuinely unsure.
+  d2LocalSure: 0.72,       // device confidence at or above this: answer, no frame sent
+  d2AmbiguousMinMs: 900,   // at most one frame this often, and only when unsure
+  d2FrameWidth: 256,       // the frame that is sent, cropped to the hand
+  d2JpegQuality: 0.55,
+  d2Crop: true,
   // Sentence assembly. The gloss sequence goes here only in Gemini mode; Local mode
   // joins the glosses on the device and never touches the network.
   sentenceUrl: 'https://proxy-alpha-steel.vercel.app/api/sentence',
@@ -425,7 +435,8 @@ function createLocalBackend() {
  * Flagged off. No key, no request. See notes.md for the swap steps.
  * ------------------------------------------------------------------ */
 function createDecision2Backend() {
-  let lastSent = 0, lastError = '', interval = 0;   // set on first call: CONFIG is not in scope for the test harness
+  const device = createLocalBackend();          // the same geometry Local mode uses
+  let lastSent = 0, lastWarm = 0, interval = 0;
 
   // One frame plus the fixed option list, as a `choice` question.
   // Returns { choice, probabilities, confidence } straight from the API.
@@ -473,62 +484,123 @@ function createDecision2Backend() {
   }
 
   return {
-    name: 'decision 2',
-    async classify(input) {
-        if (!CONFIG.d2Proxy && !getKey()) return { sign: null, confidence: 0, scores: {}, reason: 'no key' };
-      if (!input || !input.hands || !input.hands.length) {
-        return { sign: null, confidence: 0, scores: {}, reason: 'no hand, frame not sent' };
-      }
+    name: 'local, gemini when unsure',
+
+    // A cold Vercel function costs a few hundred milliseconds on the first frame after
+    // an idle spell, and that lands exactly when the person is standing there waiting.
+    // One empty request a minute keeps it warm; it calls no model and costs nothing.
+    async warm() {
+      if (!CONFIG.d2Proxy) return;
       const now = Date.now();
-      if (!interval) interval = CONFIG.d2MinIntervalMs || 800;
-      if (now - lastSent < interval) {
-        // Not a reading: the gate must keep what it had, or every good frame is wiped by
-        // the twenty skipped ones after it and the streak never reaches the hold.
-        return { sign: null, confidence: 0, scores: {}, reason: 'frame skipped, rate limit', stale: true };
+      if (now - lastWarm < 60000) return;
+      lastWarm = now;
+      try {
+        await fetch(CONFIG.d2Proxy, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ warm: true })
+        });
+      } catch (e) { /* warming is a courtesy, never an error to show */ }
+    },
+
+    async classify(input) {
+      const hands = (input && input.hands) || [];
+      // Every frame is read on the device, in Gemini mode too.
+      const reading = await device.classify(input);
+      if (!hands.length) return reading;
+
+      // Clear enough to answer here: no network, no waiting.
+      if (reading.sign && reading.confidence >= CONFIG.d2LocalSure) {
+        return { ...reading, reason: reading.reason + ' · device, no frame sent' };
       }
+
+      // Unsure. Ask the model, but not more often than the pacing allows, and never
+      // with a queue: a skipped frame is not a reading, so the gate keeps what it had.
+      if (!CONFIG.d2Proxy && !getKey()) return reading;
+      const now = Date.now();
+      if (!interval) interval = CONFIG.d2AmbiguousMinMs || 900;
+      if (now - lastSent < interval) {
+        return { ...reading, reason: reading.reason + ' · unsure, frame not sent yet' };
+      }
+      const hand = hands.slice().sort((a, b) => (b.score || 0) - (a.score || 0))[0];
+      const frame = grabFrame(input.frame, hand, CONFIG.d2FrameWidth, CONFIG.d2JpegQuality);
+      if (!frame) return reading;
+      lastFrameBytes = jpegBytes(frame);
       lastSent = now;
+
       const criteria = {};
       for (const s of SIGNS) criteria[s.id] = s.gloss;
       const t0 = performance.now();
       try {
         const ans = await requestDecision2({
-          imageDataUrl: grabFrame(input.frame, 480),
+          imageDataUrl: frame,
           question: 'Which counter phrase is this person signing? Choose the single best match. Only one hand shape is being shown at a time.',
           criteria
         });
         d2LastMs = Math.round(performance.now() - t0);
-        interval = CONFIG.d2MinIntervalMs;
+        interval = CONFIG.d2AmbiguousMinMs;
+        d2LastError = '';
         const scores = ans.probabilities || {};
-        const sign = ans.choice && scores[ans.choice] !== undefined ? ans.choice : (ans.choice || null);
-        return {
-          sign,
-          confidence: clamp01(ans.confidence ?? (scores[sign] || 0)),
-          scores,
-          reason: 'decision 2 chose ' + ans.choice
-        };
+        const choice = ans.choice || null;
+        const known = SIGNS.some((x) => x.id === choice);
+        const conf = clamp01(ans.confidence != null ? ans.confidence : (scores[choice] || 0));
+        if (known && conf >= CONFIG.confMin) {
+          // The model looked at the pixels and was sure, so the gate does not make the
+          // person hold the shape again while the answer is already in hand.
+          return { sign: choice, confidence: conf, scores, settled: true, reason: 'gemini read it at ' + conf.toFixed(2) };
+        }
+        return { ...reading, reason: reading.reason + ' · gemini unsure too' };
       } catch (e) {
         d2LastMs = Math.round(performance.now() - t0);
-        lastError = e.message;
-        // 429 or 503: back off instead of hammering a quota that is already spent
-        if (/HTTP (429|503)/.test(e.message)) {
-          interval = Math.min(interval * 2, CONFIG.d2MaxIntervalMs);
-        }
-        throw e;
+        d2LastError = e.message;
+        if (/HTTP (429|503)/.test(e.message)) interval = Math.min(interval * 2, CONFIG.d2MaxIntervalMs);
+        // A failed round trip must never cost the person the reading the device already
+        // had. Show that, and let the gate decide on it.
+        return { ...reading, reason: reading.reason + ' · gemini: ' + e.message };
       }
     }
   };
 }
 
-function grabFrame(video, width) {
-  if (!video) return null;
-  const c = document.createElement('canvas');
-  c.width = width;
-  c.height = Math.round(width * video.videoHeight / video.videoWidth) || width;
-  c.getContext('2d').drawImage(video, 0, 0, c.width, c.height);
-  return c.toDataURL('image/jpeg', 0.7);
+/** The hand's box in video pixels, padded out and squared, clamped to the frame. */
+function handBox(hand, vw, vh, pad) {
+  if (!hand || !hand.landmarks || !hand.landmarks.length) return null;
+  let x0 = 1, y0 = 1, x1 = 0, y1 = 0;
+  for (const p of hand.landmarks) {
+    if (p.x < x0) x0 = p.x;
+    if (p.x > x1) x1 = p.x;
+    if (p.y < y0) y0 = p.y;
+    if (p.y > y1) y1 = p.y;
+  }
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  const side = Math.min(Math.max(Math.max(x1 - x0, y1 - y0) * (1 + 2 * pad), 0.25), 1);
+  let sw = side * vw, sh = side * vh;
+  let sx = Math.max(0, Math.min(cx * vw - sw / 2, vw - sw));
+  let sy = Math.max(0, Math.min(cy * vh - sh / 2, vh - sh));
+  return { sx, sy, sw, sh };
 }
 
-let d2LastMs = 0, d2LastError = '';
+/**
+ * One frame for the network: cropped to the hand when there is one, shrunk hard, and
+ * encoded at a quality that keeps the hand readable and the bytes small. A full frame
+ * at 480 wide cost about 30 KB; this costs about a tenth of that, which is most of the
+ * upload time on a phone on mobile data.
+ */
+function grabFrame(video, hand, width, quality) {
+  if (!video || !video.videoWidth) return null;
+  const vw = video.videoWidth, vh = video.videoHeight;
+  const box = CONFIG.d2Crop ? handBox(hand, vw, vh, 0.35) : null;
+  const src = box || { sx: 0, sy: 0, sw: vw, sh: vh };
+  const c = document.createElement('canvas');
+  c.width = Math.round(width);
+  c.height = Math.max(1, Math.round(width * src.sh / src.sw));
+  c.getContext('2d').drawImage(video, src.sx, src.sy, src.sw, src.sh, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', quality);
+}
+
+const jpegBytes = (dataUrl) => (dataUrl ? Math.round((dataUrl.split(',')[1] || '').length * 0.75) : 0);
+
+let d2LastMs = 0, d2LastError = '', lastFrameBytes = 0;
 const KEY_STORE = 'signToTelugu.d2key';
 function pastedKey() {
   try { return localStorage.getItem(KEY_STORE) || ''; } catch (e) { return ''; }
@@ -730,7 +802,16 @@ function drawHands(hands) {
 /* ---- gate: the only place that decides to speak ---- */
 let streakSign = null, streak = 0, holdStart = 0, cooldownUntil = 0, lastCommit = null,
     unstableSince = 0, spoken = 0, lastResult = null, detectMs = 0, lastCommitAt = 0,
-    handDropped = true;
+    handDropped = true, seenAt = 0, utteranceStart = 0;
+
+// Honest numbers, kept on the page so they can be read off the deployed page instead of
+// guessed at: how long from a sign becoming readable to it being recognised, and from
+// the first sign of a line to that line being spoken.
+let timings = [];
+function noteTiming(kind, ms, extra) {
+  timings.push({ kind, ms: Math.max(0, Math.round(ms)), at: Date.now(), ...(extra || {}) });
+  if (timings.length > 60) timings.shift();
+}
 
 /* ---- sentences: the signs collected so far, and the line built from them ---- */
 let pending = [], sentenceTimer = 0;
@@ -744,6 +825,7 @@ function renderPending() {
 
 function noteGloss(id) {
   if (pending.length >= CONFIG.maxGlosses) flushSentence();   // full: say it, start a new one
+  if (!pending.length) utteranceStart = Date.now();
   pending.push(id);
   renderPending();
   clearTimeout(sentenceTimer);
@@ -796,6 +878,7 @@ async function flushSentence() {
     src.textContent = label;
     $('sentengine').textContent = label.split(' · ')[0];
     $('transcript').scrollTop = $('transcript').scrollHeight;
+    noteTiming('line', Date.now() - (utteranceStart || Date.now()), { signs: seq.length, engine: label.split(' · ')[0] });
     return speak(text);
   };
   const after = (said, note) => {
@@ -825,6 +908,7 @@ async function flushSentence() {
 function commit(sign, confidence) {
   const s = signById(sign);
   if (!s) return;
+  noteTiming('recognised', Date.now() - (seenAt || Date.now()), { sign: s.id, via: lastResult && lastResult.settled ? 'gemini' : 'device' });
   lastCommit = s;
   handDropped = false;
   lastCommitAt = Date.now();
@@ -897,7 +981,10 @@ function handleResult(res, handsPresent) {
   const usable = res.sign && conf >= CONFIG.confMin;
   if (usable) {
     if (res.sign === streakSign) streak++;
-    else { streakSign = res.sign; streak = 1; holdStart = now; }
+    else { streakSign = res.sign; streak = 1; holdStart = now; seenAt = now; }
+    // A model answer on the actual pixels is already the second look the hold exists
+    // for, so it is committed at once instead of asking for another quarter second.
+    if (res.settled) { commit(res.sign, conf); return; }
     chips[res.sign].classList.add('pending');
     unstableSince = 0;
     $('state').classList.remove('repeat');
@@ -920,7 +1007,7 @@ function handleResult(res, handsPresent) {
 }
 
 /* ---- camera + loop ---- */
-let landmarker = null, running = false, lastVideoTime = -1, busy = false;
+let landmarker = null, running = false, lastVideoTime = -1, busy = false, lastHand = null;
 let frames = 0, fpsAt = 0;
 // A GPU delegate that initialises but then never sees a hand is a real failure on some
 // machines (software rendering, some Android WebViews). It throws nothing, so the only
@@ -1001,6 +1088,7 @@ async function loop(ts) {
       }));
     } catch (e) { /* a dropped frame is not worth a crash */ }
 
+    if (hands.length) lastHand = hands.slice().sort((a, b) => (b.score || 0) - (a.score || 0))[0];
     drawHands(hands);
 
     // Nothing detected for a while on a GPU delegate: try the CPU delegate once.
@@ -1044,6 +1132,7 @@ function setMode(mode) {
   $('backend').textContent = activeBackend.name;
   $('modelocal').classList.toggle('on', mode === 'local');
   $('moded2').classList.toggle('on', mode === 'gemini');
+  if (mode === 'gemini' && activeBackend.warm) activeBackend.warm();
   $('keyrow').classList.toggle('hide', mode !== 'gemini' || !!CONFIG.d2Proxy);
   if (mode === 'local') {
     $('modestate').textContent = 'on device, nothing uploaded, sentence built by local rules';
@@ -1051,7 +1140,7 @@ function setMode(mode) {
   } else {
     $('sentengine').textContent = 'gemini, through the proxy';
     $('modestate').textContent = CONFIG.d2Proxy
-      ? 'frames and the gloss sequence sent through the proxy, no key in this page'
+      ? 'read on device; a frame is sent only when the device is unsure'
       : !getKey()
       ? 'no key yet, nothing is sent'
       : usingBuiltInKey()
@@ -1094,14 +1183,33 @@ $('keyclear').addEventListener('click', () => {
 
 $('start').addEventListener('click', boot);
 
+// A Vercel function sleeps after a few idle minutes, and the first frame after that pays
+// for the wake-up. Ping it while Gemini mode is on so the wake-up does not land on a sign.
+setInterval(() => {
+  if (CONFIG.backend === 'gemini' && running && BACKENDS.gemini && BACKENDS.gemini.warm) BACKENDS.gemini.warm();
+}, 75000);
+
 // exposed for testing and for swapping a backend from the console
 window.__sign = {
   CONFIG, SIGNS, BACKENDS, createLocalBackend, readHand, SCORERS, setMode,
   joinGlosses, checkModelSentence, askGeminiSentence, flushSentence, noteGloss,
+  // what one frame costs on the wire, measured on the page, both ways, for the same frame
+  frameSizes: () => {
+    if (!video.videoWidth) return null;
+    return {
+      frame: video.videoWidth + 'x' + video.videoHeight,
+      full480: jpegBytes(grabFrame(video, lastHand, 480, 0.7)),
+      sent: jpegBytes(grabFrame(video, lastHand, CONFIG.d2FrameWidth, CONFIG.d2JpegQuality)),
+      crop: !!lastHand
+    };
+  },
+  timings: () => timings.slice(),
   state: () => ({
     last: lastCommit && lastCommit.id, spoken, streak, streakSign,
     detectMs: Math.round(detectMs), result: lastResult,
     pending: pending.slice(),
+    timings: timings.slice(),
+    lastFrameBytes, d2LastMs, d2LastError,
     transcript: $('transcript').innerText,
     engine: $('sentengine').textContent,
     msSinceLastCommit: lastCommit ? Date.now() - lastCommitAt : null

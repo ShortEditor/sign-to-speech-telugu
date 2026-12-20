@@ -119,16 +119,20 @@ module.exports = async (req, res) => {
   if (req.method !== 'POST') return res.status(405).json({ error: 'method not allowed' });
   if ((req.headers.origin || '') !== ALLOWED_ORIGIN) return res.status(403).json({ error: 'origin not allowed' });
 
+  // A warm ping keeps the function awake for the first real sign after an idle spell.
+  // It calls no model, so it costs nothing and cannot be used to spend quota.
+  let body = req.body;
+  if (typeof body === 'string') {
+    try { body = JSON.parse(body); } catch (e) { body = null; }
+  }
+  if (body && body.warm === true) return res.status(200).json({ warm: true });
+
   const key = process.env.GEMINI_API_KEY;
   if (!key) return res.status(500).json({ error: 'proxy is not configured' });
 
   const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || 'unknown';
   if (limited(ip)) return res.status(429).json({ error: 'too many sentences, slow down' });
 
-  let body = req.body;
-  if (typeof body === 'string') {
-    try { body = JSON.parse(body); } catch (e) { body = null; }
-  }
   if (!body || typeof body !== 'object') return res.status(400).json({ error: 'json body required' });
 
   const lang = body.lang === 'te' ? 'te' : body.lang === 'en' ? 'en' : null;
