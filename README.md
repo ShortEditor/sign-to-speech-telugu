@@ -5,7 +5,9 @@ A single web page that watches a webcam, reads a small set of Indian Sign Langua
 No build step, no server, no sign-up, no API key for the default mode. Open the page, allow the camera, sign.
 
 ```
-index.html   the whole thing, one file
+index.html                 the whole thing, one file
+classifier.test.cjs       the regression test, run with node
+fixtures/real-hands.json  landmarks from eight real photographs, one per shape
 ```
 
 ## Run it
@@ -59,9 +61,13 @@ Both modes share one gate, so neither can bypass it: the confidence threshold, t
 
 ## What works, honestly
 
-Checked with a real photograph of a hand fed in as a fake webcam, through the whole pipeline: open palm was read as "wait" at 100 percent confidence and appended to the transcript. A synthetic landmark test (`classifier.test.cjs`) builds each of the eight shapes and checks the ranking; seven of eight rank the intended sign first on that crude hand model, and three of eight also clear the 62 percent confidence bar. Fist against thumb up is the pair that synthetic model gets wrong, because a tucked thumb still points up the image. Real hands separate better than that test suggests, but it is the honest weak spot.
+`node classifier.test.cjs` runs the classifier that ships, pulled straight out of `index.html`, over eight real hands: MediaPipe landmarks taken from eight freely licensed photographs, one per shape, stored in `fixtures/real-hands.json`. All eight are read correctly and all eight clear the 62 percent bar, scoring between 0.76 and 1.00. The same test checks that no hand in view says nothing, and that a hand halfway between a fist and an open palm scores 0.18 and stays silent rather than guessing.
 
-- Open palm, V, L, index only and thumb plus little finger separate cleanly on real hands.
+That is eight photographs, not a signer study. It is a regression test, so a change that breaks a shape fails loudly; it is not a claim about accuracy across people, skin tones, lighting or camera angles.
+
+- Open palm, fist, thumb up, V, L, index only and thumb plus little finger separate cleanly on real photographs.
+- Fist and thumb up used to be confused, because a tucked thumb still reads as pointing up. The thumb is now also measured by how far its tip sits from the index knuckle, which is what separates a folded thumb from one held out.
+- "One minute" and "where is the hospital" differ only in the thumb. The same measurement is what keeps them apart.
 - The pinch sign (thank you) depends on the distance between two fingertips, so it drifts with camera angle.
 - Two signs in a row work: sign, drop the hand, sign again. A held sign is not repeated.
 - Continuous fluent signing does not work and is not claimed. Sign to sign transitions will mislabel; a real sequence model is needed.
@@ -78,7 +84,8 @@ Decision 2 mode adds one network round trip per sent frame, at most two frames a
 ## Limits of the demo
 
 - Eight signs, one hand, static shapes, no motion, no grammar, no fingerspelling.
-- No signer independence testing. Tuned and checked on a handful of hands, not a corpus.
+- No signer independence testing. Checked against eight photographs, not a corpus of signers.
+- The test needs Node. The page itself does not: it is one HTML file and a CDN import.
 - Not a medical, legal or official accessibility tool. It is a prototype that shows the loop working end to end.
 
 A real product needs: a sequence model over landmarks trained on many signers, two handed and moving signs, ISL grammar rather than phrase substitution, per user calibration, and a review path for the phrases with deaf users and interpreters before anyone relies on it at a counter.

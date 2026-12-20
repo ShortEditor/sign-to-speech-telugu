@@ -33,7 +33,11 @@ Swapping in a different model means writing one object with `name` and `classify
 
 ## Local backend
 
-`readHand(landmarks)` produces five finger extension scores (a blend of wrist to tip reach and the angle at the middle joint), a thumb to index pinch, and a thumb direction. Each sign is a product of the conditions it needs, so a missing condition drives its score to zero. Confidence is how well the best sign fits, times how far it beats the runner up. That second factor is what makes an ambiguous hand quiet instead of wrong.
+`readHand(landmarks)` produces five finger extension scores (a blend of wrist to tip reach and the angle at the middle joint), a thumb to index pinch, a thumb direction, and `thumbOut`: how far the thumb tip sits from the index knuckle, in palm units. `thumbOut` is the feature that separates a folded thumb (fist, one minute) from one held out sideways (the L in "where is the hospital"); the first version of this file had no such measure and read a real fist as "one minute".
+
+Each sign is a product of the conditions it needs, so a missing condition drives its score to zero. The open palm uses the minimum of the four finger extensions and the fist uses the maximum, because those two shapes are told apart by the last finger that folds, not by the average.
+
+Confidence is the winner's own score, times how far it beats the runner up over 0.20. A hand that fits two signs almost equally therefore scores low and is never spoken. `fixtures/real-hands.json` is the evidence for the tuning: landmarks from eight real photographs, one per shape, and `classifier.test.cjs` fails if any of them stops being read correctly.
 
 ## Decision 2 backend
 

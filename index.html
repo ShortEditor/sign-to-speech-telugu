@@ -108,6 +108,7 @@
     background:var(--panel);display:flex;align-items:center;gap:8px;transition:all .12s ease;
   }
   .chip .t{color:#71777f;font-size:12px}
+  .chip .shape{color:#5b6169;font-size:11px;letter-spacing:.02em}
   .chip.pending{border-color:#4a4636;color:var(--ink)}
   .chip.on{border-color:var(--accent);color:var(--ink);background:#221e16}
   .chip.on .t{color:var(--accent)}
@@ -269,14 +270,14 @@ const CONFIG = {
  * ================================================================== */
 /*<<CLASSIFIER*/
 const SIGNS = [
-  { id:'WAIT',    te:'ఆగండి',                 roman:'aagandi',                  en:'wait',                  gloss:'please wait' },
-  { id:'HELP',    te:'సహాయం కావాలి',           roman:'sahayam kavali',           en:'I need help',           gloss:'help' },
-  { id:'YES',     te:'అవును',                  roman:'avunu',                    en:'yes',                   gloss:'yes' },
-  { id:'NO',      te:'కాదు',                   roman:'kaadu',                    en:'no',                    gloss:'no' },
-  { id:'MINUTE',  te:'ఒక్క నిమిషం',             roman:'okka nimisham',            en:'one minute',            gloss:'just a minute' },
-  { id:'THANKS',  te:'ధన్యవాదాలు',             roman:'dhanyavaadaalu',           en:'thank you',             gloss:'thank you' },
-  { id:'HOSPITAL',te:'ఆసుపత్రి ఎక్కడ ఉంది?',    roman:'aasupatri ekkada undi?',   en:'where is the hospital?', gloss:'hospital' },
-  { id:'WATER',   te:'నీళ్ళు కావాలి',           roman:'neellu kavali',            en:'I want water',          gloss:'water' }
+  { id:'WAIT',    te:'ఆగండి',                 roman:'aagandi',                  en:'wait',                  gloss:'please wait', shape:'open palm' },
+  { id:'HELP',    te:'సహాయం కావాలి',           roman:'sahayam kavali',           en:'I need help',           gloss:'help', shape:'fist' },
+  { id:'YES',     te:'అవును',                  roman:'avunu',                    en:'yes',                   gloss:'yes', shape:'thumb up' },
+  { id:'NO',      te:'కాదు',                   roman:'kaadu',                    en:'no',                    gloss:'no', shape:'V' },
+  { id:'MINUTE',  te:'ఒక్క నిమిషం',             roman:'okka nimisham',            en:'one minute',            gloss:'just a minute', shape:'index up' },
+  { id:'THANKS',  te:'ధన్యవాదాలు',             roman:'dhanyavaadaalu',           en:'thank you',             gloss:'thank you', shape:'thumb on index' },
+  { id:'HOSPITAL',te:'ఆసుపత్రి ఎక్కడ ఉంది?',    roman:'aasupatri ekkada undi?',   en:'where is the hospital?', gloss:'hospital', shape:'L' },
+  { id:'WATER',   te:'నీళ్ళు కావాలి',           roman:'neellu kavali',            en:'I want water',          gloss:'water', shape:'thumb + pinky' }
 ];
 
 const FINGERS = {
@@ -315,22 +316,39 @@ function readHand(landmarks) {
   const tipGap = d2(lm[4], lm[8]) / palm;          // thumb tip to index tip, palm units
   const pinch = clamp01((0.72 - tipGap) / 0.42);   // 1 = tips touching
   const thumbUp = clamp01((lm[2].y - lm[4].y) / palm * 1.4); // 1 = thumb points up the image
-  const four = (ext.index + ext.middle + ext.ring + ext.pinky) / 4;
-  return { ext, pinch, thumbUp, four, palm, tipGap };
+  // How far the thumb tip sits from the index knuckle, in palm units. A thumb folded into
+  // a fist stays close to it; a thumb held out to the side (the L in "where is the
+  // hospital") goes far. This is the only thing that separates "one minute" from
+  // "hospital", so it is measured on real hands, not guessed: fixtures/real-hands.json.
+  const thumbOut = clamp01((d2(lm[4], lm[5]) / palm - 0.55) / 0.45);
+  const fourMax = Math.max(ext.index, ext.middle, ext.ring, ext.pinky);
+  const fourMin = Math.min(ext.index, ext.middle, ext.ring, ext.pinky);
+  return { ext, pinch, thumbUp, thumbOut, fourMax, fourMin, palm, tipGap };
 }
 
-const mean = (...xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
-
-/** Each sign scores 0..1 as a product of the conditions it needs. */
+/**
+ * Each sign scores 0..1 as a product of the conditions it needs, so a missing
+ * condition drives the score to zero. Products of the *minimum* or *maximum*
+ * finger rather than averages, because a fist and an open palm are told apart by
+ * the last finger that folds, not by the average.
+ */
 const SCORERS = {
-  WAIT:     (f) => mean(f.ext.index, f.ext.middle, f.ext.ring, f.ext.pinky) * (1 - 0.55 * f.pinch),
-  HELP:     (f) => (1 - f.four) * (1 - 0.85 * f.ext.thumb),
-  YES:      (f) => mean(f.ext.thumb, f.ext.thumb * f.thumbUp, 1 - f.four),
-  NO:       (f) => mean(f.ext.index, f.ext.middle, 1 - f.ext.ring, 1 - f.ext.pinky, 1 - 0.6 * f.ext.thumb),
-  MINUTE:   (f) => mean(f.ext.index, 1 - f.ext.middle, 1 - f.ext.ring, 1 - f.ext.pinky, 1 - 0.7 * f.ext.thumb),
-  THANKS:   (f) => f.pinch * mean(f.ext.middle, f.ext.ring, f.ext.pinky),
-  HOSPITAL: (f) => mean(f.ext.thumb, f.ext.index, 1 - f.ext.middle, 1 - f.ext.ring, 1 - f.ext.pinky) * (1 - 0.7 * f.pinch),
-  WATER:    (f) => mean(f.ext.thumb, 1 - f.ext.index, 1 - f.ext.middle, 1 - f.ext.ring, f.ext.pinky)
+  // open palm: every finger out, thumb not touching the index
+  WAIT:     (f) => f.fourMin * (1 - f.pinch),
+  // fist: no finger out, and the thumb neither pointing up nor held out
+  HELP:     (f) => (1 - f.fourMax) * (1 - f.thumbUp),
+  // thumb up: thumb up, nothing else out
+  YES:      (f) => f.thumbUp * (1 - f.fourMax),
+  // V: index and middle out, ring and pinky in
+  NO:       (f) => Math.min(f.ext.index, f.ext.middle) * (1 - f.ext.ring) * (1 - f.ext.pinky),
+  // index only, thumb tucked in rather than out
+  MINUTE:   (f) => f.ext.index * (1 - f.ext.middle) * (1 - f.ext.ring) * (1 - f.ext.pinky) * (1 - f.thumbOut),
+  // pinch: thumb tip on index tip, the other three out
+  THANKS:   (f) => f.pinch * Math.min(f.ext.middle, f.ext.ring, f.ext.pinky) * (1 - 0.7 * f.ext.index),
+  // L: index out, thumb held out sideways
+  HOSPITAL: (f) => f.ext.index * (1 - f.ext.middle) * (1 - f.ext.ring) * (1 - f.ext.pinky) * f.thumbOut * (1 - 0.7 * f.pinch),
+  // thumb and little finger out, the middle three in
+  WATER:    (f) => f.ext.thumb * f.ext.pinky * (1 - f.ext.index) * (1 - f.ext.middle) * (1 - f.ext.ring)
 };
 
 function createLocalBackend() {
@@ -352,9 +370,11 @@ function createLocalBackend() {
       const ranked = Object.entries(scores).sort((a, b) => b[1] - a[1]);
       const [bestId, best] = ranked[0];
       const second = ranked[1] ? ranked[1][1] : 0;
-      // confidence = how well it fits the winner, and how much it beats the runner up
-      const fit = clamp01((best - 0.50) / 0.50);
-      const margin = clamp01((best - second) / 0.25);
+      // confidence = how well the winner fits, and how far it beats the runner up.
+      // A hand that fits two signs almost equally scores low and is never spoken,
+      // which is the whole reason the gate can be trusted at a counter.
+      const fit = best;
+      const margin = clamp01((best - second) / 0.20);
       const confidence = clamp01(fit * margin);
       const reason = `${bestId} fit ${best.toFixed(2)}, runner up ${ranked[1] ? ranked[1][0] : 'none'} ${second.toFixed(2)}`;
       return { sign: confidence > 0 ? bestId : null, confidence, scores, reason };
@@ -476,7 +496,7 @@ const chips = {};
 for (const s of SIGNS) {
   const el = document.createElement('div');
   el.className = 'chip';
-  el.innerHTML = `<span>${s.en}</span><span class="t te">${s.te}</span>`;
+  el.innerHTML = `<span>${s.en}</span><span class="shape">${s.shape}</span><span class="t te">${s.te}</span>`;
   $('chips').appendChild(el);
   chips[s.id] = el;
 }
