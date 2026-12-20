@@ -53,9 +53,11 @@ These are counter phrases shaped like signs, not full Indian Sign Language. Real
 
 **Local mode** (default, no key). Hand landmarks come from MediaPipe in the browser. A geometry rule set turns 21 landmarks into five finger extension scores plus a thumb to index pinch, and scores each of the eight signs. No network, no measurable latency, runs at camera frame rate.
 
-**Decision 2 mode.** Sends one still frame plus the eight signs as a single `choice` question to `gemini-decision-2` through the Gemini Decisions API, and uses the returned choice, per option probabilities and confidence. Off by default, behind a key field.
+**Decision 2 mode.** Sends one still frame plus the eight signs as a single `choice` question to `gemini-decision-2` through the Gemini Decisions API, and uses the returned choice, per option probabilities and confidence. It is a second opinion from a vision model on the actual pixels, where local mode reads hand geometry. It needs a Gemini API key, pasted once into the field under the mode buttons.
 
-The key is pasted into the page and kept in this browser's `localStorage`. It is sent only to the Decisions endpoint in the request header, and nowhere else. There is no backend. The Clear key button removes it. Revoking the key in Google AI Studio kills the mode.
+The key is kept in this browser's `localStorage` and travels only in the `x-goog-api-key` header of that request. There is no backend. Clear removes it. Revoking the key in AI Studio or the Cloud console kills the mode.
+
+The page deliberately ships without a key. A key committed to a public repo is a key anyone can read, and an AI Studio key cannot be locked to a domain: it is bound to a service account, and the Cloud console greys out the HTTP-referrer restriction for bound keys. If this page is ever served privately, put the key in `CONFIG.d2Key` and the field becomes an override instead. See NOTES.md.
 
 Both modes share one gate, so neither can bypass it: the confidence threshold, the 260 ms hold, the cooldown and the no repeat rule all sit outside the classifier.
 
@@ -79,7 +81,7 @@ The local classifier itself is arithmetic over 21 points: microseconds, not meas
 
 On the test machine used to build this (a virtual machine with software rendering, no GPU) hand detection took about 2.6 s per frame, which is why the footer shows a slow frame number in the screenshots. That number says nothing about a phone or a laptop with a real GPU.
 
-Decision 2 mode adds one network round trip per sent frame, at most two frames a second.
+Decision 2 mode adds one network round trip per sent frame, at most 50 frames a minute (`CONFIG.d2MinIntervalMs = 1200`), with automatic backoff if the API answers 429.
 
 ## Limits of the demo
 

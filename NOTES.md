@@ -41,14 +41,15 @@ Confidence is the winner's own score, times how far it beats the runner up over 
 
 ## Decision 2 backend
 
-Written against the Gemini Decisions API as documented on 2026-12-15. It is off by default and never runs without a key pasted into the page.
+Written against the Gemini Decisions API. Checked against the live API on 2026-12-20 with a real key: the endpoint, the model id and the request shape below all work as written. The page ships without a key, so the mode starts behind the paste field; `CONFIG.d2Key` exists for a private deployment.
 
 ```
 POST https://generativelanguage.googleapis.com/v1beta/decisions
 x-goog-api-key: <key from the page>
 {
   "model": "gemini-decision-2",
-  "input": [ { "text": "..." }, { "image": { "mime_type": "image/jpeg", "data": "<base64>" } } ],
+  "input": [ { "type": "text", "text": "..." },
+             { "type": "image", "data": "<base64>", "mime_type": "image/jpeg", "resolution": "low" } ],
   "questions": {
     "sign": { "type": "choice", "instructions": "...", "criteria": { "WAIT": "please wait", ... } }
   }
@@ -62,21 +63,23 @@ Response, read as `answers.sign`:
   "probabilities": { "WAIT": 0.93, "NO": 0.02, ... }, "confidence": 0.93 }
 ```
 
-Things to check when it is first run with a real key, because none of this could be exercised without one:
+What the first real run settled, 2026-12-20:
 
-- The `input` content block shape. The docs say it follows the Interactions API format; if the request 400s, that is the first field to check.
-- The host. The snippet above is the Gemini API host used by AI Studio keys. A Vertex AI key uses `https://aiplatform.googleapis.com/v1beta1/projects/PROJECT_ID/locations/global/decisions` and needs an OAuth token rather than a key, so it does not belong in a page.
-- Whether a Google AI Studio key is allowed to call `gemini-decision-2` at all. It is in Preview, so it may need to be enabled on the project first.
+- The `input` block shape was the one thing wrong. Content blocks need an explicit `"type"` (`text`, `image`); the earlier `{ text: ... }` / `{ image: { ... } }` form is rejected with a 400 asking for `type` at `input[0]`. Fixed.
+- The host is right for an AI Studio key, and the endpoint is CORS-open to the page origin: the preflight allows `content-type` and `x-goog-api-key`.
+- An AI Studio key can call `gemini-decision-2` directly. Three real photographs went through it: thumb up came back `YES` 0.98, open palm `WAIT` 0.90, fist `HELP` 0.98, at 476 to 494 input tokens and 440 to 820 ms per call at `resolution: "low"`.
+- The key is an AI Studio key, and AI Studio keys are bound to a service account. **That binding is what makes an application (HTTP referrer) restriction impossible**: the Cloud console greys out the Websites option with "This option is not available for API keys authenticated through a service account", and selecting the Gemini API in the create-key dialog forces the binding. So the key can be restricted to the Gemini API and to nothing else, which is not enough to put it in a public page: anyone who reads the source could copy it and spend the free-tier quota. That is why the key is not in this repo. GitHub's push protection refuses it anyway, as "GCP API Key Bound to a Service Account".
+- Free tier for Gemini Decision 2: 200 requests a minute, 50,000 tokens a minute, 10,000 requests a day, no charge. Google also says free-tier inputs may be used to improve its products, which the page now states next to the sign table.
 
 If the endpoint or the model id needs to change, it is two constants at the top of the file: `CONFIG.d2Url` and `CONFIG.d2Model`.
 
-## Why half a second per frame is enough
+## Why 1.2 seconds per frame is enough
 
-The local tracker knows where the hand is on every frame. Decision 2 only needs a frame when the hand is present and has been steady for a moment, so the page sends at most two frames a second (`CONFIG.d2MinIntervalMs = 500`), and none while no hand is in view.
+The local tracker knows where the hand is on every frame. Decision 2 only needs a frame when the hand is present and has been steady for a moment, so the page sends at most one frame every 1.2 seconds (`CONFIG.d2MinIntervalMs = 1200`), and none while no hand is in view. At 490 tokens a frame that is about 24,500 tokens a minute, half the free tier's 50,000. A 429 or 503 doubles the interval up to 30 seconds instead of retrying at the same rate.
 
 That is enough because a sign is held for around a second. Sampling it twice is plenty to classify a static shape, and the confidence gate means a bad sample asks for a repeat rather than speaking. Streaming 30 frames a second would cost about fifteen times more for no extra accuracy on static signs, and would add queueing latency, which is the thing that makes a counter conversation feel broken.
 
-Cost scales with frames sent, and every request carries the image tokens once with zero output tokens. At two frames a second, one sign is two or three requests. That is the number to watch if this is ever run all day: it is request count, not output length, that drives the bill.
+Cost scales with frames sent, and every request carries the image tokens once with zero output tokens. At one frame every 1.2 seconds, one sign is one or two requests. That is the number to watch if this is ever run all day: it is request count, not output length, that drives the bill.
 
 ## Below threshold behaviour
 

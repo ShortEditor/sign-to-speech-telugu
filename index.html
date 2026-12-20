@@ -185,6 +185,11 @@
             <tr><td>Thumb + index apart (L)</td><td class="te">ఆసుపత్రి ఎక్కడ ఉంది?</td><td>where is the hospital?</td></tr>
             <tr><td>Thumb + little finger</td><td class="te">నీళ్ళు కావాలి</td><td>I want water</td></tr>
           </table>
+          <p style="margin-top:14px">The two modes differ in what leaves the phone. Local mode sends nothing:
+          the hand points are read in the browser. Decision 2 sends one still frame every 1.2 seconds to
+          Google's Gemini Decision 2 model, which answers with one of the eight phrases and a probability.
+          On the free tier Google says the images may be used to improve its products, so treat Decision 2
+          as a public camera, not a private one.</p>
         </div>
       </details>
     </section>
@@ -237,10 +242,15 @@ const CONFIG = {
   repeatAfterMs: 1800,     // hand present but unreadable this long: ask to repeat
   speechRate: 0.9,
   lang: 'en',              // 'en' | 'te'
-  // Gemini Decisions API. Key stays in this browser (localStorage) and is sent only here.
+  // Gemini Decisions API. This page ships WITHOUT a key, on purpose: a key committed to a public
+  // repo is a key anyone can read, and an AI Studio key cannot be locked to a domain (it is bound
+  // to a service account, and bound keys have no application restrictions). Paste the key once;
+  // it stays in this browser's localStorage and travels only in this request's header.
   d2Url: 'https://generativelanguage.googleapis.com/v1beta/decisions',
   d2Model: 'gemini-decision-2',
-  d2MinIntervalMs: 500
+  d2Key: '',               // set this only if the page is ever served privately
+  d2MinIntervalMs: 1200,   // ~50 frames a minute: well inside the free tier's 200 rpm / 50k tpm
+  d2MaxIntervalMs: 30000
 };
 
 /* ================================================================== *
@@ -387,7 +397,7 @@ function createLocalBackend() {
  * Flagged off. No key, no request. See notes.md for the swap steps.
  * ------------------------------------------------------------------ */
 function createDecision2Backend() {
-  let lastSent = 0, lastError = '';
+  let lastSent = 0, lastError = '', interval = 0;   // set on first call: CONFIG is not in scope for the test harness
 
   // One frame plus the fixed option list, as a `choice` question.
   // Returns { choice, probabilities, confidence } straight from the API.
@@ -398,8 +408,8 @@ function createDecision2Backend() {
     const body = {
       model: CONFIG.d2Model,
       input: [
-        { text: question },
-        { image: { mime_type: 'image/jpeg', data: b64 } }
+        { type: 'text', text: 'A photo of one hand held up in front of a person at a service counter.\n' },
+        { type: 'image', data: b64, mime_type: 'image/jpeg', resolution: 'low' }
       ],
       questions: {
         sign: { type: 'choice', instructions: question, criteria }
@@ -428,7 +438,8 @@ function createDecision2Backend() {
         return { sign: null, confidence: 0, scores: {}, reason: 'no hand, frame not sent' };
       }
       const now = Date.now();
-      if (now - lastSent < CONFIG.d2MinIntervalMs) {
+      if (!interval) interval = CONFIG.d2MinIntervalMs || 1200;
+      if (now - lastSent < interval) {
         return { sign: null, confidence: 0, scores: {}, reason: 'frame skipped, rate limit' };
       }
       lastSent = now;
@@ -442,6 +453,7 @@ function createDecision2Backend() {
           criteria
         });
         d2LastMs = Math.round(performance.now() - t0);
+        interval = CONFIG.d2MinIntervalMs;
         const scores = ans.probabilities || {};
         const sign = ans.choice && scores[ans.choice] !== undefined ? ans.choice : (ans.choice || null);
         return {
@@ -453,6 +465,10 @@ function createDecision2Backend() {
       } catch (e) {
         d2LastMs = Math.round(performance.now() - t0);
         lastError = e.message;
+        // 429 or 503: back off instead of hammering a quota that is already spent
+        if (/HTTP (429|503)/.test(e.message)) {
+          interval = Math.min(interval * 2, CONFIG.d2MaxIntervalMs);
+        }
         throw e;
       }
     }
@@ -470,8 +486,14 @@ function grabFrame(video, width) {
 
 let d2LastMs = 0, d2LastError = '';
 const KEY_STORE = 'signToTelugu.d2key';
-function getKey() {
+function pastedKey() {
   try { return localStorage.getItem(KEY_STORE) || ''; } catch (e) { return ''; }
+}
+function getKey() {
+  return pastedKey() || CONFIG.d2Key || '';
+}
+function usingBuiltInKey() {
+  return !pastedKey() && !!CONFIG.d2Key;
 }
 function setKey(v) {
   try { v ? localStorage.setItem(KEY_STORE, v) : localStorage.removeItem(KEY_STORE); } catch (e) {}
@@ -817,10 +839,15 @@ function setMode(mode) {
   if (mode === 'local') {
     $('modestate').textContent = 'on device, nothing uploaded';
   } else {
-    $('modestate').textContent = getKey()
-      ? 'frame plus the eight signs sent to gemini-decision-2'
-      : 'no key yet, nothing is sent';
-    $('keyfield').value = getKey() ? 'saved-key-placeholder' : '';
+    $('modestate').textContent = !getKey()
+      ? 'no key yet, nothing is sent'
+      : usingBuiltInKey()
+        ? 'frame sent to gemini-decision-2 on the key built into this page'
+        : 'frame plus the eight signs sent to gemini-decision-2 on your key';
+    $('keyfield').placeholder = usingBuiltInKey()
+      ? 'built-in key in use · paste your own to override'
+      : 'Paste your Gemini API key';
+    $('keyfield').value = pastedKey() ? 'saved-key-placeholder' : '';
   }
 }
 
@@ -846,7 +873,9 @@ $('keysave').addEventListener('click', () => {
 $('keyclear').addEventListener('click', () => {
   setKey('');
   $('keyfield').value = '';
-  $('modestate').textContent = 'key cleared, nothing is sent';
+  $('modestate').textContent = CONFIG.d2Key
+    ? 'your key cleared, back to the key built into this page'
+    : 'key cleared, nothing is sent';
 });
 
 $('start').addEventListener('click', boot);
