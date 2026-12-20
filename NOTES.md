@@ -99,3 +99,45 @@ Cost scales with frames sent, and every request carries the image tokens once wi
 ## Below threshold behaviour
 
 A backend returning low confidence never speaks and never appends to the transcript. The page shows "again? not sure what that was". That path is the reason to keep confidence in the interface: a wrong phrase spoken at a government counter is worse than a request to repeat.
+
+## Sentences: the second seam
+
+Everything about "what does this sequence of signs become" lives in a second marked block in `index.html`:
+
+```js
+/*<<SENTENCE*/
+function joinGlosses(glosses, lang)          // the offline line
+function checkModelSentence(glosses, out)    // the guard on the model's answer
+/*SENTENCE>>*/
+```
+
+Two functions, no DOM, no network, so `sentence.test.cjs` can pull the block out of the page and test it the way the page runs it.
+
+`joinGlosses` joins the `say` field of each sign in the order they were signed, with `and` and a final full stop, or a question mark if the last sign was a question. It is deliberately not grammar: it has no vocabulary of its own, so it cannot add a word that was not signed. That is what makes it safe to ship as the offline fallback, and it is why Local mode still works with the wifi off.
+
+`checkModelSentence` is the part that decides whether the model's answer is allowed on screen:
+
+- it must return `{sentence, covered}`, and `covered` must equal the gloss sequence exactly, in order (a dropped sign, an added sign or a reorder is refused);
+- the line must be under 200 characters and 24 words;
+- it must not contain a word that only an unsiged sign brings (`INVENTED_WORDS`), in English or Telugu, with the common Telugu spelling variants listed, because a transliteration of "hospital" is still a claim that the hospital sign was made.
+
+Anything refused sends the page back to the local line, labelled `local rules · gemini unavailable (…)`. Nothing invented reaches the screen or the voice.
+
+## The sentence proxy
+
+`https://proxy-alpha-steel.vercel.app/api/sentence`, source `api/sentence.js`, deployed to the same Vercel project as `/api/decide`. `/api/decide` is untouched by this: a separate function, so a change here cannot break frame classification.
+
+- Takes `{ "glosses": ["WAIT","HELP"], "lang": "en" | "te" }` and nothing else. Unknown gloss, empty list, more than ten glosses, another origin: 400/403. The prompt is built inside the function, so the endpoint cannot be used as a general Gemini proxy.
+- 12 sentences a minute per IP, then 429. A person speaks a few sentences a minute; the model's own free-tier quota is the real limit, which is why the page treats a 429 as "use the local line", not as an error to show.
+- Returns `{sentence, covered, model, ms}`. Never the key.
+- CORS is answered only for `https://shorteditor.github.io`, same as the frame function.
+
+What the first real calls settled, 2026-12-20:
+
+- `gemini-2.0-flash` is retired, and `gemini-2.5-flash` is "no longer available to new users" on this key. The ids that answer are the `-3.x` ones; the model list the key can call comes back from `GET /v1beta/models`, and the function now includes that list in its failure detail so a retirement is a one-line fix.
+- `gemini-3.8-flash` answered correctly but took **40 seconds** on a five word line, because it thinks first. `gemini-3.5-flash-lite` answers the same question in **0.6 to 0.9 s**. A counter conversation cannot wait 40 seconds, so the proxy asks the lite model first, and the 3.8 model is only a fallback.
+- `thinkingConfig: { thinkingBudget: 0 }` is accepted by the lite model; the function tries it first and falls back to the model's default if it is rejected.
+- Each attempt has a 12 second leash (`AbortSignal.timeout`). Past that the page has already moved on and the local line is better than a sentence arriving late.
+- 429 and 503 from Google are retried once, 700 ms later, then the page falls back. A burst of test calls hit both.
+- Telugu needed a prompt fix. Left alone, the model transliterated English into Telugu script ("హాస్పిటల్" for hospital). Told to use the everyday spoken Telugu word and not to transliterate, it answered "ఆసుపత్రి ఎక్కడ?" and "నాకు నీళ్లు కావాలి.".
+- A line that ends on a question sign is forced to end with `?` by the proxy, whatever punctuation the model chose. Nothing else about its wording is edited.

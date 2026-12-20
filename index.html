@@ -82,8 +82,14 @@
     min-height:132px;max-height:330px;overflow-y:auto;
     border-left:2px solid var(--accent);padding:2px 0 2px 14px;margin-bottom:14px;
   }
-  .transcript .p{display:inline}
-  .transcript .ph{color:#5f656d;font-weight:400;font-size:15px}
+  .utt{padding:0 0 13px;margin:0 0 13px;border-bottom:1px solid rgba(38,42,48,.55)}
+  .utt:last-child{border-bottom:0;margin-bottom:0;padding-bottom:0}
+  .glossline{font-size:11.5px;letter-spacing:.07em;text-transform:uppercase;color:#71777f;margin-bottom:5px}
+  .sent{font-size:clamp(23px, 2.6vw, 31px);line-height:1.3;font-weight:600;letter-spacing:-.01em}
+  .sent.waiting{color:#6f757d;font-weight:400;font-size:19px}
+  .src{font-size:11px;color:#5f656d;margin-top:6px;letter-spacing:.04em}
+  .livegloss{font-size:12.5px;color:#9aa0a8;margin:0 0 12px;min-height:18px}
+  .livegloss b{color:var(--accent);font-weight:600}
   .cur{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
   .meter{margin-top:14px}
   .meter .row{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);letter-spacing:.06em;text-transform:uppercase;margin-bottom:6px}
@@ -144,9 +150,9 @@
   </header>
 
   <div class="modes">
-    <button class="mode on" id="modelocal">Local (no key)</button>
-    <button class="mode" id="moded2">Decision 2 (needs key)</button>
-    <span class="sub" id="modestate">on device, nothing uploaded</span>
+    <button class="mode on" id="modelocal">Local (offline)</button>
+    <button class="mode" id="moded2">Gemini (frames + sentences)</button>
+    <span class="sub" id="modestate">on device, nothing uploaded, sentence built by local rules</span>
   </div>
   <div class="keyrow hide" id="keyrow">
     <input id="keyfield" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your Gemini API key" />
@@ -170,11 +176,11 @@
       <details>
         <summary>What it recognises, and what it does not</summary>
         <div class="body">
-          Eight static hand shapes, one hand, held steady for about a quarter second. Each one speaks a Telugu
-          phrase for the person behind the counter. These are sign-inspired counter phrases, not full Indian
-          Sign Language: real ISL is grammar-heavy, two-handed and moves. Signs that needed motion or the face
-          (the nodding fist for "yes", the two-handed "help" and "name") are approximated here or left out on
-          purpose, so nothing is spoken that was not actually signed.
+          Eight static hand shapes, one hand, held steady for about a quarter second. Each one is a counter
+          phrase shaped like a sign. These are sign-inspired counter phrases, not full Indian Sign Language:
+          real ISL is grammar-heavy, two-handed and moves. Signs that needed motion or the face (the nodding
+          fist for "yes", the two-handed "help" and "name") are approximated here or left out on purpose, so
+          nothing is spoken that was not actually signed.
           <table>
             <tr><td>Open palm, fingers up</td><td class="te">ఆగండి</td><td>wait</td></tr>
             <tr><td>Fist</td><td class="te">సహాయం కావాలి</td><td>I need help</td></tr>
@@ -185,12 +191,21 @@
             <tr><td>Thumb + index apart (L)</td><td class="te">ఆసుపత్రి ఎక్కడ ఉంది?</td><td>where is the hospital?</td></tr>
             <tr><td>Thumb + little finger</td><td class="te">నీళ్ళు కావాలి</td><td>I want water</td></tr>
           </table>
+          <p style="margin-top:14px"><b>Sentences.</b> Signs are collected into a sequence. When you stop
+          signing for a moment the page turns that sequence into one spoken line and writes it in the
+          transcript, above a small line showing the glosses it was built from. In Local mode that line is
+          built by fixed rules on this device from the phrases themselves, in the order you signed them: it
+          adds no words and needs no network. In Gemini mode the gloss sequence is sent through the proxy to
+          Gemini, which is told the input is a list of signs and not a sentence, and that it must not add a
+          sign that was not made. If its answer mentions a sign you did not sign, or drops one, the page
+          throws that answer away and shows the local line instead, labelled as such.</p>
           <p style="margin-top:14px">The two modes differ in what leaves the phone. Local mode sends nothing:
-          the hand points are read in the browser. Decision 2 sends one still frame every 0.8 seconds, through a small proxy, to
-          Google's Gemini Decision 2 model, which answers with one of the eight phrases and a probability. The
-          proxy holds the API key, so there is no key in this page.
-          On the free tier Google says the images may be used to improve its products, so treat Decision 2
-          as a public camera, not a private one.</p>
+          the hand points are read in the browser and the sentence is built on the device. Gemini mode sends
+          one still frame every 0.8 seconds, through a small proxy, to Google's Gemini Decision 2 model, which
+          answers with one of the eight phrases and a probability, and sends the sequence of glosses to Gemini
+          for the sentence. The proxy holds the API key, so there is no key in this page.
+          On the free tier Google says the images and prompts may be used to improve its products, so treat
+          Gemini mode as a public camera, not a private one.</p>
         </div>
       </details>
     </section>
@@ -201,10 +216,12 @@
         <div class="langs">
           <button class="lang on" id="langen">English</button>
           <button class="lang" id="langte">తెలుగు</button>
+          <button class="ghost" id="saynow" style="font-size:12px;padding:5px 11px">Say it now</button>
           <button class="ghost" id="clear" style="font-size:12px;padding:5px 11px">Clear</button>
         </div>
       </div>
       <div class="transcript" id="transcript" aria-live="polite"></div>
+      <div class="livegloss" id="livegloss">nothing signed yet</div>
 
       <div class="cur">
         <span class="sign" id="signName">nothing yet</span>
@@ -222,6 +239,7 @@
     <span><span class="k">voice</span> <span id="voice">checking…</span></span>
     <span><span class="k">backend</span> <span id="backend">local geometry</span></span>
     <span><span class="k">frame</span> <span id="fps">-</span></span>
+    <span><span class="k">sentence</span> <span id="sentengine">local rules</span></span>
     <span><span class="k">last confidence</span> <span id="lastconf">-</span></span>
   </footer>
 
@@ -232,7 +250,7 @@
  * Config. Everything a swap or a tune would touch lives here.
  * ------------------------------------------------------------------ */
 const CONFIG = {
-  backend: 'local',        // 'local' | 'decision2'
+  backend: 'local',        // 'local' | 'gemini'
   modelUrl: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
   wasmRoot: 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.4.0/wasm',
   visionUrl: 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.4.0/vision_bundle.mjs',
@@ -252,7 +270,12 @@ const CONFIG = {
   d2Proxy: 'https://proxy-alpha-steel.vercel.app/api/decide',   // holds the key; see NOTES.md
   d2Key: '',               // only for a private deployment that talks to Google directly
   d2MinIntervalMs: 800,    // ~75 frames a minute: well inside the free tier's 200 rpm / 50k tpm
-  d2MaxIntervalMs: 30000
+  d2MaxIntervalMs: 30000,
+  // Sentence assembly. The gloss sequence goes here only in Gemini mode; Local mode
+  // joins the glosses on the device and never touches the network.
+  sentenceUrl: 'https://proxy-alpha-steel.vercel.app/api/sentence',
+  sentencePauseMs: 1400,   // stop signing this long and the collected signs become one spoken line
+  maxGlosses: 10           // ...or this many signs, whichever comes first
 };
 
 /* ================================================================== *
@@ -281,15 +304,18 @@ const CONFIG = {
  * makes the UI ask for a repeat; it can never cause a wrong phrase to speak.
  * ================================================================== */
 /*<<CLASSIFIER*/
+// say: the clause this sign contributes when several signs are joined into one line.
+// It is the phrase itself, not a translation of the phrase, so the local line can
+// never say more than the sign did.
 const SIGNS = [
-  { id:'WAIT',    te:'ఆగండి',                 roman:'aagandi',                  en:'wait',                  gloss:'please wait', shape:'open palm' },
-  { id:'HELP',    te:'సహాయం కావాలి',           roman:'sahayam kavali',           en:'I need help',           gloss:'help', shape:'fist' },
-  { id:'YES',     te:'అవును',                  roman:'avunu',                    en:'yes',                   gloss:'yes', shape:'thumb up' },
-  { id:'NO',      te:'కాదు',                   roman:'kaadu',                    en:'no',                    gloss:'no', shape:'V' },
-  { id:'MINUTE',  te:'ఒక్క నిమిషం',             roman:'okka nimisham',            en:'one minute',            gloss:'just a minute', shape:'index up' },
-  { id:'THANKS',  te:'ధన్యవాదాలు',             roman:'dhanyavaadaalu',           en:'thank you',             gloss:'thank you', shape:'thumb on index' },
-  { id:'HOSPITAL',te:'ఆసుపత్రి ఎక్కడ ఉంది?',    roman:'aasupatri ekkada undi?',   en:'where is the hospital?', gloss:'hospital', shape:'L' },
-  { id:'WATER',   te:'నీళ్ళు కావాలి',           roman:'neellu kavali',            en:'I want water',          gloss:'water', shape:'thumb + pinky' }
+  { id:'WAIT',    te:'ఆగండి',                 roman:'aagandi',                  en:'wait',                  say:'please wait',            gloss:'please wait', shape:'open palm' },
+  { id:'HELP',    te:'సహాయం కావాలి',           roman:'sahayam kavali',           en:'I need help',           say:'I need help',            gloss:'help', shape:'fist' },
+  { id:'YES',     te:'అవును',                  roman:'avunu',                    en:'yes',                   say:'yes',                    gloss:'yes', shape:'thumb up' },
+  { id:'NO',      te:'కాదు',                   roman:'kaadu',                    en:'no',                    say:'no',                     gloss:'no', shape:'V' },
+  { id:'MINUTE',  te:'ఒక్క నిమిషం',             roman:'okka nimisham',            en:'one minute',            say:'just a minute',          gloss:'just a minute', shape:'index up' },
+  { id:'THANKS',  te:'ధన్యవాదాలు',             roman:'dhanyavaadaalu',           en:'thank you',             say:'thank you',              gloss:'thank you', shape:'thumb on index' },
+  { id:'HOSPITAL',te:'ఆసుపత్రి ఎక్కడ ఉంది?',    roman:'aasupatri ekkada undi?',   en:'where is the hospital?', say:'where is the hospital',  gloss:'hospital', shape:'L', q:true },
+  { id:'WATER',   te:'నీళ్ళు కావాలి',           roman:'neellu kavali',            en:'I want water',          say:'I want water',           gloss:'water', shape:'thumb + pinky' }
 ];
 
 const FINGERS = {
@@ -517,8 +543,93 @@ function setKey(v) {
   try { v ? localStorage.setItem(KEY_STORE, v) : localStorage.removeItem(KEY_STORE); } catch (e) {}
 }
 
-const BACKENDS = { local: createLocalBackend(), decision2: createDecision2Backend() };
+const BACKENDS = { local: createLocalBackend(), gemini: createDecision2Backend() };
 /*CLASSIFIER>>*/
+
+/* ================================================================== *
+ * SENTENCE ASSEMBLY  ·  gloss sequence in, one spoken line out
+ * ------------------------------------------------------------------
+ * Two ways to turn the collected signs into a line, and both are visible
+ * to the person reading the screen:
+ *
+ *   joinGlosses()          local rules. The phrases the person signed, in
+ *                          the order they signed them, joined into one line.
+ *                          No network, no key, no model. It cannot add a
+ *                          word that was not signed, because it has no words
+ *                          of its own.
+ *   checkModelSentence()   the guard on the Gemini answer. The model must
+ *                          echo the exact gloss sequence it was given, and
+ *                          the line must not name a sign that was not made.
+ *                          Anything else is thrown away and the local line
+ *                          is used instead, labelled as the local line.
+ *
+ * What neither one does is grammar. A sequence of glosses is not a sentence
+ * and this page does not pretend to know what the signer meant.
+ * ================================================================== */
+/*<<SENTENCE*/
+// Words that only one sign brings with it. If the model's line uses one of these
+// without that sign in the sequence, the model invented a sign and the answer is
+// discarded. English words are matched whole; Telugu is matched as a substring.
+const INVENTED_WORDS = {
+  WAIT:     ['wait', 'ఆగండి', 'వేచి'],
+  HELP:     ['help', 'సహాయం', 'సహాయ'],
+  YES:      ['yes', 'అవును'],
+  NO:       ['no', 'కాదు'],
+  MINUTE:   ['minute', 'నిమిషం'],
+  THANKS:   ['thank', 'ధన్యవాదాలు'],
+  HOSPITAL: ['hospital', 'ఆసుపత్రి', 'హాస్పిటల్'],
+  WATER:    ['water', 'నీళ్ళు', 'నీళ్లు', 'నీరు']
+};
+
+function signById(id) {
+  return SIGNS.find((s) => s.id === id) || null;
+}
+
+/**
+ * The local line: the signed phrases, in order, joined. Deliberately not grammar.
+ * A question sign at the end makes it a question; nothing else changes.
+ */
+function joinGlosses(glosses, lang) {
+  const signs = glosses.map(signById).filter(Boolean);
+  if (!signs.length) return '';
+  const trim = (t) => String(t).replace(/[\s.?!]+$/, '');
+  const parts = signs.map((s) => trim(lang === 'te' ? s.te : (s.say || s.en)));
+  let out;
+  if (parts.length === 1) out = parts[0];
+  else if (lang === 'te') out = parts.join(', ');
+  else if (parts.length === 2) out = parts[0] + ' and ' + parts[1];
+  else out = parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1];
+  out = out.charAt(0).toUpperCase() + out.slice(1);
+  const q = signs[signs.length - 1].q;
+  return out + (q ? '?' : '.');
+}
+
+/**
+ * Accept a model sentence only if it is about the signs that were actually made.
+ * Returns { ok, why }. Anything false sends the page back to the local line.
+ */
+function checkModelSentence(glosses, out) {
+  if (!out || typeof out !== 'object') return { ok: false, why: 'no answer' };
+  const sentence = typeof out.sentence === 'string' ? out.sentence.trim() : '';
+  if (!sentence) return { ok: false, why: 'empty sentence' };
+  if (sentence.length > 200) return { ok: false, why: 'sentence too long' };
+  if (sentence.split(/\s+/).filter(Boolean).length > 24) return { ok: false, why: 'sentence too long' };
+  const covered = Array.isArray(out.covered) ? out.covered.map((g) => String(g).toUpperCase()) : null;
+  if (!covered || covered.length !== glosses.length) return { ok: false, why: 'gloss count changed' };
+  for (let i = 0; i < glosses.length; i++) {
+    if (covered[i] !== glosses[i]) return { ok: false, why: 'glosses do not match' };
+  }
+  const low = sentence.toLowerCase();
+  for (const id of Object.keys(INVENTED_WORDS)) {
+    if (glosses.indexOf(id) >= 0) continue;
+    for (const w of INVENTED_WORDS[id]) {
+      const hit = /^[a-z]+$/.test(w) ? new RegExp('\\b' + w + '\\b').test(low) : sentence.indexOf(w) >= 0;
+      if (hit) return { ok: false, why: 'invented ' + id };
+    }
+  }
+  return { ok: true, why: '' };
+}
+/*SENTENCE>>*/
 
 /* ------------------------------------------------------------------ *
  * Page wiring. Everything below is UI; it never decides a sign.
@@ -557,7 +668,6 @@ function pickVoice() {
     : 'no speech voices on this device. Phrase shows, nothing speaks.';
 }
 
-function phraseFor(sign) { return CONFIG.lang === 'te' ? sign.te : sign.en; }
 if (window.speechSynthesis) {
   pickVoice();
   speechSynthesis.onvoiceschanged = pickVoice;
@@ -622,8 +732,98 @@ let streakSign = null, streak = 0, holdStart = 0, cooldownUntil = 0, lastCommit 
     unstableSince = 0, spoken = 0, lastResult = null, detectMs = 0, lastCommitAt = 0,
     handDropped = true;
 
+/* ---- sentences: the signs collected so far, and the line built from them ---- */
+let pending = [], sentenceTimer = 0;
+
+function renderPending() {
+  const el = $('livegloss');
+  if (!pending.length) { el.textContent = 'nothing signed yet'; return; }
+  const names = pending.map((id) => { const x = signById(id); return x ? x.en : id; });
+  el.textContent = 'signed so far: ' + names.join(' · ');
+}
+
+function noteGloss(id) {
+  if (pending.length >= CONFIG.maxGlosses) flushSentence();   // full: say it, start a new one
+  pending.push(id);
+  renderPending();
+  clearTimeout(sentenceTimer);
+  sentenceTimer = setTimeout(() => { flushSentence(); }, CONFIG.sentencePauseMs);
+}
+
+function shortErr(e) {
+  const m = (e && e.message) || 'error';
+  return m.length > 64 ? m.slice(0, 64) + '…' : m;
+}
+
+async function askGeminiSentence(glosses) {
+  const res = await fetch(CONFIG.sentenceUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ glosses, lang: CONFIG.lang })
+  });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error('HTTP ' + res.status + ' ' + (j.error || 'proxy'));
+  return j;
+}
+
+/** Turn everything signed since the last pause into one spoken line. */
+async function flushSentence() {
+  clearTimeout(sentenceTimer);
+  sentenceTimer = 0;
+  if (!pending.length) return;
+  const seq = pending.slice();
+  pending = [];
+  renderPending();
+
+  const block = document.createElement('div');
+  block.className = 'utt';
+  const gloss = document.createElement('div');
+  gloss.className = 'glossline';
+  gloss.textContent = 'signed: ' + seq.map((id) => { const x = signById(id); return x ? x.en : id; }).join(' · ');
+  const sent = document.createElement('div');
+  sent.className = 'sent waiting';
+  sent.textContent = 'building the line…';
+  const src = document.createElement('div');
+  src.className = 'src';
+  block.append(gloss, sent, src);
+  $('transcript').appendChild(block);
+  $('transcript').scrollTop = $('transcript').scrollHeight;
+
+  const local = joinGlosses(seq, CONFIG.lang);
+  const show = (text, label) => {
+    sent.textContent = text;
+    sent.className = 'sent';
+    src.textContent = label;
+    $('sentengine').textContent = label.split(' · ')[0];
+    $('transcript').scrollTop = $('transcript').scrollHeight;
+    return speak(text);
+  };
+  const after = (said, note) => {
+    $('state').classList.remove('repeat');
+    $('state').textContent = said ? note : 'shown, no voice on this device';
+    spoken++;
+  };
+
+  // Local mode never calls out: the line is built from the phrases themselves.
+  if (CONFIG.backend !== 'gemini') {
+    after(show(local, 'local rules · no network, no key'), 'spoken');
+    return;
+  }
+
+  src.textContent = 'gloss sequence sent to gemini…';
+  try {
+    const out = await askGeminiSentence(seq);
+    const ok = checkModelSentence(seq, out);
+    if (!ok.ok) throw new Error(ok.why);
+    after(show(out.sentence, 'gemini ' + (out.model || '') + ' · from the gloss sequence'), 'spoken');
+  } catch (e) {
+    // Never show a sentence the signs do not support: fall back and say so.
+    after(show(local, 'local rules · gemini unavailable (' + shortErr(e) + ')'), 'spoken, local line');
+  }
+}
+
 function commit(sign, confidence) {
-  const s = SIGNS.find((x) => x.id === sign);
+  const s = signById(sign);
   if (!s) return;
   lastCommit = s;
   handDropped = false;
@@ -631,30 +831,19 @@ function commit(sign, confidence) {
   cooldownUntil = Date.now() + CONFIG.cooldownMs;
   streak = 0; streakSign = null; holdStart = 0; unstableSince = 0;
 
-  const phrase = phraseFor(s);
   $('signName').textContent = s.en;
-  appendPhrase(phrase);
-
-  const said = speak(phrase);
-  $('state').classList.remove('repeat');
-  $('state').textContent = said ? 'spoken' : 'shown, no voice on this device';
-
   for (const k in chips) chips[k].classList.remove('on');
   chips[s.id].classList.add('on');
-  spoken++;
-}
-
-function appendPhrase(text) {
-  const box = $('transcript');
-  const span = document.createElement('span');
-  span.className = 'p' + (CONFIG.lang === 'te' ? ' te' : '');
-  span.textContent = text + ' ';
-  box.appendChild(span);
-  box.scrollTop = box.scrollHeight;
+  $('state').classList.remove('repeat');
+  $('state').textContent = 'sign read. keep going, or lower your hand';
+  noteGloss(s.id);
 }
 
 function clearTranscript() {
+  pending = [];
+  clearTimeout(sentenceTimer);
   $('transcript').innerHTML = '';
+  renderPending();
   $('signName').textContent = 'nothing yet';
   $('state').textContent = 'waiting for a hand';
   lastCommit = null;
@@ -666,19 +855,19 @@ function handleResult(res, handsPresent) {
   const conf = res.confidence || 0;
   lastResult = res;
 
-  if (CONFIG.backend === 'decision2' && !CONFIG.d2Proxy && !getKey()) {
+  if (CONFIG.backend === 'gemini' && !CONFIG.d2Proxy && !getKey()) {
     $('confnum').textContent = '0%';
     $('barfill').style.width = '0%';
     $('lastconf').textContent = '-';
     $('state').classList.remove('repeat');
-    $('state').textContent = 'paste a key to turn on decision 2';
+    $('state').textContent = 'gemini mode needs the proxy or a pasted key';
     for (const k in chips) chips[k].classList.remove('pending');
     return;
   }
 
   $('confnum').textContent = Math.round(conf * 100) + '%';
   $('lastconf').textContent = Math.round(conf * 100) + '%' +
-    (CONFIG.backend === 'decision2' && d2LastMs ? ' in ' + d2LastMs + ' ms' : '');
+    (CONFIG.backend === 'gemini' && d2LastMs ? ' in ' + d2LastMs + ' ms' : '');
   $('barfill').style.width = Math.round(conf * 100) + '%';
   $('bar').classList.toggle('low', conf < CONFIG.confMin);
 
@@ -854,13 +1043,15 @@ function setMode(mode) {
   activeBackend = BACKENDS[mode] || BACKENDS.local;
   $('backend').textContent = activeBackend.name;
   $('modelocal').classList.toggle('on', mode === 'local');
-  $('moded2').classList.toggle('on', mode === 'decision2');
-  $('keyrow').classList.toggle('hide', mode !== 'decision2' || !!CONFIG.d2Proxy);
+  $('moded2').classList.toggle('on', mode === 'gemini');
+  $('keyrow').classList.toggle('hide', mode !== 'gemini' || !!CONFIG.d2Proxy);
   if (mode === 'local') {
-    $('modestate').textContent = 'on device, nothing uploaded';
+    $('modestate').textContent = 'on device, nothing uploaded, sentence built by local rules';
+    $('sentengine').textContent = 'local rules';
   } else {
+    $('sentengine').textContent = 'gemini, through the proxy';
     $('modestate').textContent = CONFIG.d2Proxy
-      ? 'frame sent through the proxy, no key in this page'
+      ? 'frames and the gloss sequence sent through the proxy, no key in this page'
       : !getKey()
       ? 'no key yet, nothing is sent'
       : usingBuiltInKey()
@@ -882,9 +1073,10 @@ function setLang(lang) {
 $('langen').addEventListener('click', () => setLang('en'));
 $('langte').addEventListener('click', () => setLang('te'));
 $('clear').addEventListener('click', clearTranscript);
+$('saynow').addEventListener('click', () => { flushSentence(); });
 
 $('modelocal').addEventListener('click', () => setMode('local'));
-$('moded2').addEventListener('click', () => setMode('decision2'));
+$('moded2').addEventListener('click', () => setMode('gemini'));
 $('keysave').addEventListener('click', () => {
   const v = $('keyfield').value.trim();
   if (!v || v === 'saved-key-placeholder') return;
@@ -905,9 +1097,13 @@ $('start').addEventListener('click', boot);
 // exposed for testing and for swapping a backend from the console
 window.__sign = {
   CONFIG, SIGNS, BACKENDS, createLocalBackend, readHand, SCORERS, setMode,
+  joinGlosses, checkModelSentence, askGeminiSentence, flushSentence, noteGloss,
   state: () => ({
     last: lastCommit && lastCommit.id, spoken, streak, streakSign,
     detectMs: Math.round(detectMs), result: lastResult,
+    pending: pending.slice(),
+    transcript: $('transcript').innerText,
+    engine: $('sentengine').textContent,
     msSinceLastCommit: lastCommit ? Date.now() - lastCommitAt : null
   })
 };

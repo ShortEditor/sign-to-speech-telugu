@@ -1,13 +1,16 @@
 # Sign to Telugu
 
-A single web page that watches a webcam, reads a small set of Indian Sign Language style hand shapes, and speaks the phrase out loud in English (Telugu optional) while building a running transcript on screen that the person behind a government counter can read.
+A single web page that watches a webcam, reads a small set of Indian Sign Language style hand shapes, collects them into a short sequence, and turns that sequence into one spoken line in English or Telugu, written into a running transcript that the person behind a government counter can read.
 
-No build step, no server, no sign-up, no API key for the default mode. Open the page, allow the camera, sign.
+No build step, no sign-up, no API key. Open the page, allow the camera, sign.
 
 ```
 index.html                 the whole thing, one file
-classifier.test.cjs       the regression test, run with node
-fixtures/real-hands.json  landmarks from eight real photographs, one per shape
+classifier.test.cjs        the classifier regression test, run with node
+sentence.test.cjs          the sentence tests: the local line and the guard on the model
+fixtures/real-hands.json   landmarks from eight real photographs, one per shape
+proxy/decide.js            the Vercel function behind Gemini mode (one frame, one phrase)
+proxy/sentence.js          the Vercel function behind Gemini sentences (glosses, one line)
 ```
 
 ## Run it
@@ -40,24 +43,38 @@ Hold the shape steady for about a quarter of a second, roughly a forearm from th
 
 These are counter phrases shaped like signs, not full Indian Sign Language. Real ISL is two handed, moves, and carries grammar in the face and body. This reads eight static one hand shapes and nothing else.
 
+## Sentences
+
+Signs are collected into a sequence. When you stop signing for about 1.4 seconds (or reach ten signs, or press **Say it now**), the page turns the sequence into one line, speaks it, and writes it into the transcript. Above the line, in small grey type, it keeps the glosses the line was built from, so anyone reading the screen can see what was actually signed and what the page made of it.
+
+There are two ways that line gets built, and the transcript says which one it used:
+
+- **Local mode, on the device.** `joinGlosses()` joins the phrases of the signs that were made, in the order they were made: `wait · help` becomes "Please wait and I need help." It has no words of its own, so it cannot add one, and it needs no network and no key. It is not grammar, and the page says so.
+- **Gemini mode, through the proxy.** The gloss sequence (`["WAIT","HELP"]`, not text) is sent to the proxy, which asks a Gemini model for one short line, in English or Telugu, and returns it. The model is told the input is a gloss sequence from a hand-shape recogniser, that every gloss must appear in order, that it must not add a sign, a fact, a name or a request that is not in the list, and that if the glosses do not join up it should repeat them rather than invent grammar.
+
+Whatever the model sends back is checked before it is shown. It has to echo the exact gloss sequence it was given, and it must not name a sign that was not made: if you sign `wait · help` and the answer mentions water, the answer is thrown away. A discarded answer, a timeout, a rate limit or a network failure all fall back to the local line, labelled "local rules · gemini unavailable (…)". Nothing invented reaches the screen or the voice.
+
 ## How it behaves
 
 - Continuous: no button between signs. Every frame is classified.
-- A sign must stay readable for about 260 ms, then it speaks once and appends to the transcript.
-- The same sign held up does not repeat. Change sign, or lower your hand, to say it again.
-- Under 62 percent confidence nothing is spoken and nothing is appended. The panel shows "again? not sure what that was".
+- A sign must stay readable for about 260 ms before it joins the sequence. The line above the transcript shows the signs collected so far.
+- Stop signing and the collected signs become one spoken line (see Sentences, above). Nothing is spoken per sign.
+- The same sign held up does not repeat. Change sign, or lower your hand, to say it again, so `no, no` is signed twice on purpose.
+- Under 62 percent confidence nothing is collected. The panel shows "again? not sure what that was".
 - Clear empties the transcript so the next person starts a fresh line.
-- English is the default voice and language. The తెలుగు button switches both the transcript and the voice to Telugu; the phrases are in the same page either way.
+- English is the default voice and language. The తెలుగు button switches the transcript, the line and the voice to Telugu; the phrases are in the same page either way.
 
 ## Two modes
 
-**Local mode** (default, no key). Hand landmarks come from MediaPipe in the browser. A geometry rule set turns 21 landmarks into five finger extension scores plus a thumb to index pinch, and scores each of the eight signs. No network, no measurable latency, runs at camera frame rate.
+**Local (offline)** — the default. Hand landmarks come from MediaPipe in the browser. A geometry rule set turns 21 landmarks into five finger extension scores plus a thumb to index pinch, and scores each of the eight signs. Sentences are built on the device by fixed rules. No network at all once the page and its two CDN files are loaded, no key, no measurable latency, runs at camera frame rate.
 
-**Decision 2 mode.** Sends one still frame plus the eight signs as a single `choice` question to `gemini-decision-2` through the Gemini Decisions API, and uses the returned choice, per option probabilities and confidence. It is a second opinion from a vision model on the actual pixels, where local mode reads hand geometry. It needs a Gemini API key, pasted once into the field under the mode buttons.
+**Gemini (frames + sentences).** Sends one still frame plus the eight signs as a single `choice` question to `gemini-decision-2` through the Gemini Decisions API, and uses the returned choice, per option probabilities and confidence, and sends the gloss sequence to a lite Gemini flash model for the sentence. It is a second opinion from a vision model on the actual pixels, where local mode reads hand geometry. No key is needed: both calls go through the proxy. The old name for this mode was Decision 2, and the key field under the buttons still works for a private deployment that talks to Google directly.
 
-The key is kept in this browser's `localStorage` and travels only in the `x-goog-api-key` header of that request. There is no backend. Clear removes it. Revoking the key in AI Studio or the Cloud console kills the mode.
+The page ships without a key. A frame goes to a small Vercel function, `https://proxy-alpha-steel.vercel.app/api/decide`, which holds the key in its environment and forwards one image to Gemini. The function answers CORS only for `https://shorteditor.github.io`, allows 90 frames a minute per IP, and builds the question and the eight phrases itself, so someone who finds the endpoint cannot use it as a general Gemini proxy.
 
-The page ships without a key. The frame goes to a small Vercel function, `https://proxy-alpha-steel.vercel.app/api/decide`, which holds the key in its environment and forwards one image to Gemini. The function answers CORS only for `https://shorteditor.github.io`, allows 90 frames a minute per IP, and builds the question and the eight phrases itself, so someone who finds the endpoint cannot use it as a general Gemini proxy. No key is in this repo, in the page, or in any response. `CONFIG.d2Key` is still there for a private deployment that talks to Google directly. See NOTES.md.
+Sentences go to a second function, `https://proxy-alpha-steel.vercel.app/api/sentence`. It accepts only `{glosses, lang}`, only from the same origin, only for the glosses in its own fixed list, 12 a minute per IP, and it builds the prompt itself. It never returns the key.
+
+No key is in this repo, in the page, or in any response. `CONFIG.d2Key` is still there for a private deployment that talks to Google directly. See NOTES.md.
 
 Both modes share one gate, so neither can bypass it: the confidence threshold, the 260 ms hold, the cooldown and the no repeat rule all sit outside the classifier.
 
@@ -72,6 +89,8 @@ That is eight photographs, not a signer study. It is a regression test, so a cha
 - "One minute" and "where is the hospital" differ only in the thumb. The same measurement is what keeps them apart.
 - The pinch sign (thank you) depends on the distance between two fingertips, so it drifts with camera angle.
 - Two signs in a row work: sign, drop the hand, sign again. A held sign is not repeated.
+- Sentences: `node sentence.test.cjs` runs 22 assertions over the local join and the guard on the model answer, including a model answer that invents water when water was not signed, one that drops a sign, one that reorders them, one that adds one, and a Telugu one that does the same. It also checks that the proxy's gloss list and the page's sign table are identical, that no key is anywhere in what ships, and that the page never describes itself as translating sign language.
+- The Gemini sentence call is a real call, checked against the live proxy on 2026-12-20: `["WAIT","HELP"]` came back "Please wait, I need help." in about 0.6 s, `["THANKS","HOSPITAL"]` "Thank you, where is the hospital?", and in Telugu `["WATER"]` "నాకు నీళ్లు కావాలి." and `["HOSPITAL"]` "ఆసుపత్రి ఎక్కడ?". The first model tried, `gemini-3.8-flash`, took 40 seconds to answer the same question, which is why the proxy asks a lite flash model and gives each attempt 12 seconds.
 - Continuous fluent signing does not work and is not claimed. Sign to sign transitions will mislabel; a real sequence model is needed.
 - Speech needs a voice for the chosen language on the device. Chrome on Android and Windows usually has both English and Google TTS Telugu; a Linux desktop often has none. The footer names the voice found, and the transcript always shows the phrase even when nothing can be spoken.
 
@@ -86,8 +105,10 @@ Decision 2 mode adds one network round trip per sent frame, at most about 75 fra
 ## Limits of the demo
 
 - Eight signs, one hand, static shapes, no motion, no grammar, no fingerspelling.
+- The sentence is a line built from glosses, not a translation of what the person meant. The guard checks signs, not nuance: a model line can still be worded in a way the signs only partly support, which is why the glosses stay on screen next to it.
+- Telugu sentence quality from the lite model varies. When it is wrong, the local Telugu line, which is the Telugu phrases of the signs that were made, is what you get.
 - No signer independence testing. Checked against eight photographs, not a corpus of signers.
-- The test needs Node. The page itself does not: it is one HTML file and a CDN import.
+- The tests need Node. The page itself does not: it is one HTML file and a CDN import.
 - Not a medical, legal or official accessibility tool. It is a prototype that shows the loop working end to end.
 
 A real product needs: a sequence model over landmarks trained on many signers, two handed and moving signs, ISL grammar rather than phrase substitution, per user calibration, and a review path for the phrases with deaf users and interpreters before anyone relies on it at a counter.
