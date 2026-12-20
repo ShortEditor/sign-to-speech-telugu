@@ -51,7 +51,7 @@ These are counter phrases shaped like signs, not full Indian Sign Language. Real
 
 A **small wave made in place is not detected**, and that is a decision, not an oversight. On the two real hello clips, the small wave measures a sideways/vertical ratio of 0.87 with 7 turns and 0.145 of the frame of travel; a twisting hand measures 0.87 with 5 turns and 0.106. Those two sit on top of each other, so no threshold separates them with a margin worth trusting across people. The rule that only catches the broad wave ships, and the second hello clip stays in the fixtures as a known miss so nobody can quietly claim otherwise later.
 
-While a hand is travelling the page does not read a still shape at all: a shape seen mid move is the hand on its way somewhere, not a sign.
+While a hand is travelling the page does not read a still shape at all, and a shape only counts once the hand has been still for about half a second (`CONFIG.stillMs`). Without that, a hand on its way into a wave pauses for a moment as an open palm, which is this app's word for "wait", and spoke it. On real footage of an ASL hello that produced "wait · hello · wait" for one wave; with the stillness gate it produces "hello".
 
 ## Sentences
 

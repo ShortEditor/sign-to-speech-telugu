@@ -187,3 +187,14 @@ The same pass found a second thing worth keeping: while the wrist is travelling 
 The check is in the README ("Why there is no fingerspelling"). The short version: ISLRTC's own manual alphabet poster, as read by the 2023 ACM survey on Indian Sign Language recognition, puts 18 of the 26 letters in two hands, and marks H and J as dynamic. This page reads one hand, so a single hand alphabet would be a different alphabet from the one ISL uses. The one handed letters that remain (S, M, N, T and their neighbours) differ only in where the thumb rests across the fingers, which the five extension scores, the pinch and the thumb direction cannot see.
 
 Nothing was built, nothing was half built, and no letter is claimed anywhere in the page.
+
+## The stillness gate
+
+Adding the wave exposed an older bug. The gate committed a still shape after 260 ms, and a hand travelling into a wave passes through "open palm held still" on the way. Replaying a real ASL hello clip through the page produced `wait · hello · wait` for a single wave.
+
+Two changes, both in the gate rather than in the classifier:
+
+- a still shape is not read at all while the wrist is travelling (the motion layer reports `moving`);
+- a still shape counts only once the hand has been still for `CONFIG.stillMs` (550 ms). The motion layer tracks when the wrist last moved more than a quarter of the movement gate, and the gate refuses a shape that has been still for less than that.
+
+A genuinely still hand is not slowed down by this: it has already been still for longer than that by the time the shape settles. What changes is the hand pausing mid gesture, which no longer speaks. Replayed against the same clip, one wave now says "hello" and nothing else.

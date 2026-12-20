@@ -288,6 +288,7 @@ const CONFIG = {
   // Sentence assembly. The gloss sequence goes here only in Gemini mode; Local mode
   // joins the glosses on the device and never touches the network.
   sentenceUrl: 'https://proxy-alpha-steel.vercel.app/api/sentence',
+  stillMs: 550,            // a still shape counts only after the hand has stopped travelling this long
   sentencePauseMs: 1400,   // stop signing this long and the collected signs become one spoken line
   maxGlosses: 10           // ...or this many signs, whichever comes first
 };
@@ -433,10 +434,18 @@ const MOTION = { windowMs: 1500, deadband: 0.004, minSamples: 6, moveGate: 0.035
 function createMotionLayer() {
   const buf = [];
   let last = 0;
+  let stillSince = 0;
 
   function push(sample) {
     if (last && sample.t <= last) sample.t = last + 1;
     last = sample.t;
+    if (buf.length) {
+      const prev = buf[buf.length - 1];
+      const moved = Math.max(Math.abs(sample.wrist.x - prev.wrist.x), Math.abs(sample.wrist.y - prev.wrist.y));
+      if (moved > MOTION.moveGate / 4) stillSince = sample.t;   // the hand is still travelling
+    } else {
+      stillSince = sample.t;
+    }
     buf.push(sample);
     while (buf.length && sample.t - buf[0].t > MOTION.windowMs) buf.shift();
     if (buf.length > 150) buf.shift();
@@ -478,7 +487,14 @@ function createMotionLayer() {
     return Math.max(Math.abs(b.wrist.x - a.wrist.x), Math.abs(b.wrist.y - a.wrist.y)) > MOTION.moveGate;
   }
 
-  return { push, reset, wave, moving, size: () => buf.length };
+  // How long the hand has been still, in ms. A shape caught in the pause between two
+  // movements is not a sign yet, so the gate waits for the hand to actually settle.
+  function stillMs(now) {
+    if (!buf.length) return 0;
+    return Math.max(0, (typeof now === 'number' ? now : buf[buf.length - 1].t) - stillSince);
+  }
+
+  return { push, reset, wave, moving, stillMs, size: () => buf.length };
 }
 
 function createLocalBackend() {
@@ -532,7 +548,7 @@ function createLocalBackend() {
       const margin = clamp01((best - second) / 0.20);
       const confidence = clamp01(fit * margin);
       const reason = `${bestId} fit ${best.toFixed(2)}, runner up ${ranked[1] ? ranked[1][0] : 'none'} ${second.toFixed(2)}`;
-      return { sign: confidence > 0 ? bestId : null, confidence, scores, reason };
+      return { sign: confidence > 0 ? bestId : null, confidence, scores, reason, stillMs: motion.stillMs(input.now) };
     }
   };
 }
@@ -654,7 +670,7 @@ function createDecision2Backend() {
         if (known && conf >= CONFIG.confMin) {
           // The model looked at the pixels and was sure, so the gate does not make the
           // person hold the shape again while the answer is already in hand.
-          return { sign: choice, confidence: conf, scores, settled: true, reason: 'gemini read it at ' + conf.toFixed(2) };
+          return { sign: choice, confidence: conf, scores, settled: true, fromModel: true, reason: 'gemini read it at ' + conf.toFixed(2) };
         }
         return { ...reading, reason: reading.reason + ' · gemini unsure too' };
       } catch (e) {
@@ -910,7 +926,7 @@ function drawHands(hands) {
 /* ---- gate: the only place that decides to speak ---- */
 let streakSign = null, streak = 0, holdStart = 0, cooldownUntil = 0, lastCommit = null,
     unstableSince = 0, spoken = 0, lastResult = null, detectMs = 0, lastCommitAt = 0,
-    handDropped = true, seenAt = 0, utteranceStart = 0;
+    handDropped = true, seenAt = 0, utteranceStart = 0, staticMuteUntil = 0;
 
 // Honest numbers, kept on the page so they can be read off the deployed page instead of
 // guessed at: how long from a sign becoming readable to it being recognised, and from
@@ -1016,7 +1032,10 @@ async function flushSentence() {
 function commit(sign, confidence) {
   const s = signById(sign);
   if (!s) return;
-  noteTiming('recognised', Date.now() - (seenAt || Date.now()), { sign: s.id, via: lastResult && lastResult.settled ? 'gemini' : 'device' });
+  noteTiming('recognised', Date.now() - (seenAt || Date.now()), {
+    sign: s.id,
+    via: s.motion ? 'motion' : (lastResult && lastResult.fromModel ? 'gemini' : 'device')
+  });
   lastCommit = s;
   handDropped = false;
   lastCommitAt = Date.now();
@@ -1026,6 +1045,10 @@ function commit(sign, confidence) {
   $('signName').textContent = s.en;
   for (const k in chips) chips[k].classList.remove('on');
   chips[s.id].classList.add('on');
+  // A hand settling out of a wave is still an open palm for a moment, and an open palm
+  // held still is this app's word for "wait". It is not: the movement has just said
+  // something, so give the hand a moment before reading a shape off it again.
+  if (s.motion) staticMuteUntil = Date.now() + 700;
   $('state').classList.remove('repeat');
   $('state').textContent = 'sign read. keep going, or lower your hand';
   noteGloss(s.id);
@@ -1085,6 +1108,21 @@ function handleResult(res, handsPresent) {
   if (lastCommit && lastCommit.id === res.sign && !handDropped && now > cooldownUntil) {
     for (const k in chips) chips[k].classList.remove('pending');
     $('state').textContent = 'already said. change sign, or lower your hand';
+    return;
+  }
+
+  // Just after a movement sign, a still shape is the hand settling, not a new sign.
+  if (now < staticMuteUntil && !res.settled) {
+    streak = 0; streakSign = null; holdStart = 0;
+    $('state').textContent = 'read. sign again when ready';
+    return;
+  }
+
+  // A still shape read in the pause between two movements is not a sign yet: the hand
+  // has to have stopped travelling before a shape is allowed to speak.
+  if (res.sign && conf >= CONFIG.confMin && typeof res.stillMs === 'number' && res.stillMs < CONFIG.stillMs) {
+    streak = 0; streakSign = null; holdStart = 0;
+    $('state').textContent = 'reading, hold it';
     return;
   }
 
