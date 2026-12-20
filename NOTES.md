@@ -141,3 +141,25 @@ What the first real calls settled, 2026-12-20:
 - 429 and 503 from Google are retried once, 700 ms later, then the page falls back. A burst of test calls hit both.
 - Telugu needed a prompt fix. Left alone, the model transliterated English into Telugu script ("హాస్పిటల్" for hospital). Told to use the everyday spoken Telugu word and not to transliterate, it answered "ఆసుపత్రి ఎక్కడ?" and "నాకు నీళ్లు కావాలి.".
 - A line that ends on a question sign is forced to end with `?` by the proxy, whatever punctuation the model chose. Nothing else about its wording is edited.
+
+## Latency: what was measured, on the deployed page
+
+The first Gemini mode sent a full frame every 0.8 s and waited for the round trip before it would speak, so every sign paid the network even when the geometry had already read it. Three changes, and the numbers below were read off the page itself (`window.__sign.state()` and `window.__sign.timings()`), not estimated.
+
+1. **Read on the device first, always.** Gemini mode now runs the same geometry as Local mode on every frame. At or above `CONFIG.d2LocalSure` (0.72) the reading is answered there and no frame is sent.
+2. **Send less.** The frame is cropped to the hand's bounding box (padded 35 percent), squared, drawn at 256 px wide and encoded at quality 0.55. Same frame, measured on the deployed page: **20,589 bytes before, 6,249 bytes after**.
+3. **Do not make the person wait twice.** A model answer at or above the confidence bar is committed at once (`settled`) instead of asking for another 260 ms hold. A failed round trip returns the device reading, never nothing. A `{warm:true}` ping every 75 s keeps the Vercel function awake so a cold start does not land on a sign.
+
+Measured on `https://shorteditor.github.io/sign-to-speech-telugu/` in headless Chrome with a fake camera playing real photographs (`harness/deployed-check.mjs`), page timings read from the page:
+
+| What | Result |
+| --- | --- |
+| Clear sign, Gemini mode | read on the device, 0 bytes sent, 0 ms network |
+| Two signs in a row, Local mode | recognised 281 ms and 291 ms after each shape settled |
+| Line spoken from a two sign sequence | 2,814 ms after the first sign, of which 1,400 ms is the deliberate pause that waits for another sign |
+| Ambiguous reading, 150 ms RTT, 1.6 Mbit down | 6.2 KB up, **395 ms** round trip, spoken on the answer with no extra hold |
+| Gemini sentence call, same throttle | ~400-900 ms, on top of the same 1.4 s pause |
+
+Two things these numbers are not. The test machine has no GPU, so MediaPipe on the software GL path costs about 1,500 ms a frame; `?delegate=cpu` brings it to 34-68 ms, and every timing above was taken with that flag. And the ambiguous row was measured with `CONFIG.d2LocalSure` pushed above 1 so that a real hand photograph would take the network path: no photograph I could build is genuinely ambiguous to the geometry and still detected as a hand by MediaPipe. The round trip is real; the ambiguity is forced.
+
+Still slow, honestly: the 1.4 second sentence pause dominates a single-sign utterance. It is there so a second sign can join the line, and it is the first thing to shorten if he would rather have one sign speak at once.
