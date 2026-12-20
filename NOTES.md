@@ -195,6 +195,6 @@ Adding the wave exposed an older bug. The gate committed a still shape after 260
 Two changes, both in the gate rather than in the classifier:
 
 - a still shape is not read at all while the wrist is travelling (the motion layer reports `moving`);
-- a still shape counts only once the hand has been still for `CONFIG.stillMs` (550 ms). The motion layer tracks when the wrist last moved more than a quarter of the movement gate, and the gate refuses a shape that has been still for less than that.
+- a still shape counts only once the hand has been still for `CONFIG.stillMs` (400 ms). The motion layer tracks when the wrist last moved more than a quarter of the movement gate, and the gate refuses a shape that has been still for less than that.
 
 A genuinely still hand is not slowed down by this: it has already been still for longer than that by the time the shape settles. What changes is the hand pausing mid gesture, which no longer speaks. Replayed against the same clip, one wave now says "hello" and nothing else.

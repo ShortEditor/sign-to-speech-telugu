@@ -288,7 +288,7 @@ const CONFIG = {
   // Sentence assembly. The gloss sequence goes here only in Gemini mode; Local mode
   // joins the glosses on the device and never touches the network.
   sentenceUrl: 'https://proxy-alpha-steel.vercel.app/api/sentence',
-  stillMs: 550,            // a still shape counts only after the hand has stopped travelling this long
+  stillMs: 400,            // a still shape counts only after the hand has stopped travelling this long
   sentencePauseMs: 1400,   // stop signing this long and the collected signs become one spoken line
   maxGlosses: 10           // ...or this many signs, whichever comes first
 };
