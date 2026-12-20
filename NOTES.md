@@ -181,3 +181,9 @@ The layer (`createMotionLayer` in the classifier block) keeps 1.5 s of wrist pos
 The broad wave is a clean separation. The small wave is not: it and the twisting hand both measure 0.87 sideways/vertical, and the only things left to separate them are 7 turns against 5 and 0.145 against 0.106 of the frame. An early version of this layer did catch it, with a second "shake" branch, and it also fired on BSL 19. That is overfitting a threshold to two clips, so the branch was removed and the small wave is documented as a known miss instead.
 
 The same pass found a second thing worth keeping: while the wrist is travelling more than 0.035 of the frame over the last few frames, the page now refuses to read a still shape at all. Before this, an open hand swinging into a wave was read as "wait" on the way, and committed, because a single frame of an open palm is a perfectly good open palm.
+
+## Fingerspelling: checked, and not built
+
+The check is in the README ("Why there is no fingerspelling"). The short version: ISLRTC's own manual alphabet poster, as read by the 2023 ACM survey on Indian Sign Language recognition, puts 18 of the 26 letters in two hands, and marks H and J as dynamic. This page reads one hand, so a single hand alphabet would be a different alphabet from the one ISL uses. The one handed letters that remain (S, M, N, T and their neighbours) differ only in where the thumb rests across the fingers, which the five extension scores, the pinch and the thumb direction cannot see.
+
+Nothing was built, nothing was half built, and no letter is claimed anywhere in the page.

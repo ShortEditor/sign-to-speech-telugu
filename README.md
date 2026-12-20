@@ -114,6 +114,16 @@ On the test machine used to build this (a virtual machine with software renderin
 
 Decision 2 mode adds one network round trip per sent frame, at most about 75 frames a minute (`CONFIG.d2MinIntervalMs = 800`), with automatic backoff if the API answers 429. A rate-limited frame is not treated as a reading, so the hold and streak logic is not reset by the frames that were never sent.
 
+## Why there is no fingerspelling
+
+Fingerspelling was checked and left out, on purpose. The check, and what it found:
+
+- **The ISL alphabet is mostly two handed.** The ISL Research and Training Centre (ISLRTC, Government of India) publishes the manual alphabet; the ACM survey *Multi-level Taxonomy Review for Sign Language Recognition: Emphasis on Indian Sign Language* (2023, doi 10.1145/3530259) reads that poster and states that ISL uses both one handed and two handed letters "unlike the ASL, which uses only a single hand", and that only C, I, J, L, O, U, V and W are single handed while "the rest of the alphabet signs are represented by double-handed sign notation for ISL". It also notes H and J are dynamic, not static.
+- This page reads one hand at a time. Eighteen of twenty six ISL letters are therefore not even in front of the camera in the form the language uses them. Building a single hand alphabet would mean shipping a different alphabet from the one Indian signers use, which is exactly the half working thing the brief said not to ship.
+- Some sources disagree, saying ISL fingerspelling is "primarily one handed" (e.g. a special education course page). Even taken at its word, the letters that are one handed do not separate in this feature set: S, M, N and T are all a closed fist distinguished only by where the thumb sits across the fingers, and the page's features are five finger extension scores, a thumb to index pinch and a thumb direction. Those cannot see which finger the thumb is resting against. Adding letters would mean new features (finger tip to finger contact geometry), a new fixture set of 26 real hands, and a test that each letter beats the others by a margin, which is a project of its own, not a line in a page.
+
+So: no alphabet, no half alphabet. If he wants it, the honest path is two hands in the frame, contact geometry, and 26 letters filmed by a signer, tested the way the nine signs are tested here.
+
 ## Limits of the demo
 
 - Nine signs: eight still shapes and one movement (a broad wave). No grammar, no fingerspelling, no two handed signs, nothing that needs the face.
