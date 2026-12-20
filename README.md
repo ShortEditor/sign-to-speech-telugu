@@ -57,7 +57,7 @@ These are counter phrases shaped like signs, not full Indian Sign Language. Real
 
 The key is kept in this browser's `localStorage` and travels only in the `x-goog-api-key` header of that request. There is no backend. Clear removes it. Revoking the key in AI Studio or the Cloud console kills the mode.
 
-The page ships without a key. The frame goes to a small Vercel function, `https://proxy-alpha-steel.vercel.app/api/decide`, which holds the key in its environment and forwards one image to Gemini. The function answers CORS only for `https://shorteditor.github.io`, allows 30 frames a minute per IP, and builds the question and the eight phrases itself, so someone who finds the endpoint cannot use it as a general Gemini proxy. No key is in this repo, in the page, or in any response. `CONFIG.d2Key` is still there for a private deployment that talks to Google directly. See NOTES.md.
+The page ships without a key. The frame goes to a small Vercel function, `https://proxy-alpha-steel.vercel.app/api/decide`, which holds the key in its environment and forwards one image to Gemini. The function answers CORS only for `https://shorteditor.github.io`, allows 90 frames a minute per IP, and builds the question and the eight phrases itself, so someone who finds the endpoint cannot use it as a general Gemini proxy. No key is in this repo, in the page, or in any response. `CONFIG.d2Key` is still there for a private deployment that talks to Google directly. See NOTES.md.
 
 Both modes share one gate, so neither can bypass it: the confidence threshold, the 260 ms hold, the cooldown and the no repeat rule all sit outside the classifier.
 

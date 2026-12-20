@@ -81,7 +81,7 @@ What it does and does not do:
 
 - Takes `{ "image": "<base64 jpeg>" }` and nothing else. The question and the eight criteria are built inside the function, so it cannot be used as a general Gemini proxy by someone who finds the URL.
 - Answers CORS only for `https://shorteditor.github.io` and returns 403 for any other Origin. That stops other websites; it does not stop a script, so the next line matters.
-- 30 frames a minute per IP, 429 after that. The counter is per warm instance, so it is a speed bump rather than a wall.
+- 90 frames a minute per IP, 429 after that. The page itself samples every 0.8s, about 75 a minute, so one real user never trips it. The counter is per warm instance, so it is a speed bump rather than a wall.
 - Returns `{choice, probabilities, confidence, tokens}`. The key never appears in a response, a log or an error.
 
 Deploying an update: `vercel deploy --prod` from the project directory, with the account token from the vault. The source is `api/decide.js`; there is no framework and no build step.

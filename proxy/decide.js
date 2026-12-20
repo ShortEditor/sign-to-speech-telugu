@@ -4,7 +4,7 @@
 const ALLOWED_ORIGIN = 'https://shorteditor.github.io';
 const MODEL = 'gemini-decision-2';
 const WINDOW_MS = 60 * 1000;
-const MAX_PER_WINDOW = 30;
+const MAX_PER_WINDOW = 90;   // the page samples every 0.8s, so one user is ~75 a minute
 const MAX_IMAGE_CHARS = 1500000;
 
 // The eight phrases the page can speak. Fixed here so this endpoint cannot be used

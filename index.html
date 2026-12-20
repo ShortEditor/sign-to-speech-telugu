@@ -831,7 +831,9 @@ async function loop(ts) {
       const res = await activeBackend.classify({ hands, options: SIGNS, frame: video });
       if (!res.stale) handleResult(res, hands.length > 0);   // a rate-limited frame carries no new reading
     } catch (e) {
-      $('state').textContent = 'classifier error: ' + e.message;
+      $('state').textContent = /429|too many/.test(e.message)
+        ? 'too many frames, slowing down'
+        : 'classifier error: ' + e.message;
     }
     busy = false;
 
