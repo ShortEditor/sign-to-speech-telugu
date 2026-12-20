@@ -186,8 +186,9 @@
             <tr><td>Thumb + little finger</td><td class="te">నీళ్ళు కావాలి</td><td>I want water</td></tr>
           </table>
           <p style="margin-top:14px">The two modes differ in what leaves the phone. Local mode sends nothing:
-          the hand points are read in the browser. Decision 2 sends one still frame every 1.2 seconds to
-          Google's Gemini Decision 2 model, which answers with one of the eight phrases and a probability.
+          the hand points are read in the browser. Decision 2 sends one still frame every 0.8 seconds, through a small proxy, to
+          Google's Gemini Decision 2 model, which answers with one of the eight phrases and a probability. The
+          proxy holds the API key, so there is no key in this page.
           On the free tier Google says the images may be used to improve its products, so treat Decision 2
           as a public camera, not a private one.</p>
         </div>
@@ -248,7 +249,8 @@ const CONFIG = {
   // it stays in this browser's localStorage and travels only in this request's header.
   d2Url: 'https://generativelanguage.googleapis.com/v1beta/decisions',
   d2Model: 'gemini-decision-2',
-  d2Key: '',               // set this only if the page is ever served privately
+  d2Proxy: 'https://proxy-alpha-steel.vercel.app/api/decide',   // holds the key; see NOTES.md
+  d2Key: '',               // only for a private deployment that talks to Google directly
   d2MinIntervalMs: 800,    // ~75 frames a minute: well inside the free tier's 200 rpm / 50k tpm
   d2MaxIntervalMs: 30000
 };
@@ -402,9 +404,23 @@ function createDecision2Backend() {
   // One frame plus the fixed option list, as a `choice` question.
   // Returns { choice, probabilities, confidence } straight from the API.
   async function requestDecision2({ imageDataUrl, question, criteria }) {
+    const b64 = imageDataUrl.split(',')[1];
+
+    // Through the proxy: no key here at all, the function adds it server-side.
+    if (CONFIG.d2Proxy) {
+      const pr = await fetch(CONFIG.d2Proxy, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ image: b64 })
+      });
+      const pj = await pr.json().catch(() => ({}));
+      if (!pr.ok) throw new Error('HTTP ' + pr.status + ' ' + (pj.error || 'proxy'));
+      if (!pj.choice) throw new Error('no answer in response');
+      return { choice: pj.choice, probabilities: pj.probabilities || {}, confidence: pj.confidence };
+    }
+
     const key = getKey();
     if (!key) throw new Error('no key');
-    const b64 = imageDataUrl.split(',')[1];
     const body = {
       model: CONFIG.d2Model,
       input: [
@@ -433,7 +449,7 @@ function createDecision2Backend() {
   return {
     name: 'decision 2',
     async classify(input) {
-      if (!getKey()) return { sign: null, confidence: 0, scores: {}, reason: 'no key' };
+        if (!CONFIG.d2Proxy && !getKey()) return { sign: null, confidence: 0, scores: {}, reason: 'no key' };
       if (!input || !input.hands || !input.hands.length) {
         return { sign: null, confidence: 0, scores: {}, reason: 'no hand, frame not sent' };
       }
@@ -650,7 +666,7 @@ function handleResult(res, handsPresent) {
   const conf = res.confidence || 0;
   lastResult = res;
 
-  if (CONFIG.backend === 'decision2' && !getKey()) {
+  if (CONFIG.backend === 'decision2' && !CONFIG.d2Proxy && !getKey()) {
     $('confnum').textContent = '0%';
     $('barfill').style.width = '0%';
     $('lastconf').textContent = '-';
@@ -837,11 +853,13 @@ function setMode(mode) {
   $('backend').textContent = activeBackend.name;
   $('modelocal').classList.toggle('on', mode === 'local');
   $('moded2').classList.toggle('on', mode === 'decision2');
-  $('keyrow').classList.toggle('hide', mode !== 'decision2');
+  $('keyrow').classList.toggle('hide', mode !== 'decision2' || !!CONFIG.d2Proxy);
   if (mode === 'local') {
     $('modestate').textContent = 'on device, nothing uploaded';
   } else {
-    $('modestate').textContent = !getKey()
+    $('modestate').textContent = CONFIG.d2Proxy
+      ? 'frame sent through the proxy, no key in this page'
+      : !getKey()
       ? 'no key yet, nothing is sent'
       : usingBuiltInKey()
         ? 'frame sent to gemini-decision-2 on the key built into this page'

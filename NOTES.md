@@ -73,7 +73,20 @@ What the first real run settled, 2026-12-20:
 
 If the endpoint or the model id needs to change, it is two constants at the top of the file: `CONFIG.d2Url` and `CONFIG.d2Model`.
 
-## Why 1.2 seconds per frame is enough
+## The proxy
+
+The key is not in the page. `https://proxy-alpha-steel.vercel.app/api/decide` is a Vercel function (project `proxy`, team shorteditor1) that holds `GEMINI_API_KEY` as a production environment variable and forwards one image to the Decisions API.
+
+What it does and does not do:
+
+- Takes `{ "image": "<base64 jpeg>" }` and nothing else. The question and the eight criteria are built inside the function, so it cannot be used as a general Gemini proxy by someone who finds the URL.
+- Answers CORS only for `https://shorteditor.github.io` and returns 403 for any other Origin. That stops other websites; it does not stop a script, so the next line matters.
+- 30 frames a minute per IP, 429 after that. The counter is per warm instance, so it is a speed bump rather than a wall.
+- Returns `{choice, probabilities, confidence, tokens}`. The key never appears in a response, a log or an error.
+
+Deploying an update: `vercel deploy --prod` from the project directory, with the account token from the vault. The source is `api/decide.js`; there is no framework and no build step.
+
+## Why 0.8 seconds per frame is enough
 
 The local tracker knows where the hand is on every frame. Decision 2 only needs a frame when the hand is present and has been steady for a moment, so the page sends at most one frame every 0.8 seconds (`CONFIG.d2MinIntervalMs = 800`), and none while no hand is in view. At about 430 tokens a frame that is roughly 32,000 tokens a minute, under the free tier's 50,000. A 429 or 503 doubles the interval up to 30 seconds instead of retrying at the same rate.
 
