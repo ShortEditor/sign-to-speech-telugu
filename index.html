@@ -249,7 +249,7 @@ const CONFIG = {
   d2Url: 'https://generativelanguage.googleapis.com/v1beta/decisions',
   d2Model: 'gemini-decision-2',
   d2Key: '',               // set this only if the page is ever served privately
-  d2MinIntervalMs: 1200,   // ~50 frames a minute: well inside the free tier's 200 rpm / 50k tpm
+  d2MinIntervalMs: 800,    // ~75 frames a minute: well inside the free tier's 200 rpm / 50k tpm
   d2MaxIntervalMs: 30000
 };
 
@@ -438,9 +438,11 @@ function createDecision2Backend() {
         return { sign: null, confidence: 0, scores: {}, reason: 'no hand, frame not sent' };
       }
       const now = Date.now();
-      if (!interval) interval = CONFIG.d2MinIntervalMs || 1200;
+      if (!interval) interval = CONFIG.d2MinIntervalMs || 800;
       if (now - lastSent < interval) {
-        return { sign: null, confidence: 0, scores: {}, reason: 'frame skipped, rate limit' };
+        // Not a reading: the gate must keep what it had, or every good frame is wiped by
+        // the twenty skipped ones after it and the streak never reaches the hold.
+        return { sign: null, confidence: 0, scores: {}, reason: 'frame skipped, rate limit', stale: true };
       }
       lastSent = now;
       const criteria = {};
@@ -811,7 +813,7 @@ async function loop(ts) {
 
     try {
       const res = await activeBackend.classify({ hands, options: SIGNS, frame: video });
-      handleResult(res, hands.length > 0);
+      if (!res.stale) handleResult(res, hands.length > 0);   // a rate-limited frame carries no new reading
     } catch (e) {
       $('state').textContent = 'classifier error: ' + e.message;
     }

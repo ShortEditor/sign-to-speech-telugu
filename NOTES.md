@@ -75,7 +75,9 @@ If the endpoint or the model id needs to change, it is two constants at the top 
 
 ## Why 1.2 seconds per frame is enough
 
-The local tracker knows where the hand is on every frame. Decision 2 only needs a frame when the hand is present and has been steady for a moment, so the page sends at most one frame every 1.2 seconds (`CONFIG.d2MinIntervalMs = 1200`), and none while no hand is in view. At 490 tokens a frame that is about 24,500 tokens a minute, half the free tier's 50,000. A 429 or 503 doubles the interval up to 30 seconds instead of retrying at the same rate.
+The local tracker knows where the hand is on every frame. Decision 2 only needs a frame when the hand is present and has been steady for a moment, so the page sends at most one frame every 0.8 seconds (`CONFIG.d2MinIntervalMs = 800`), and none while no hand is in view. At about 430 tokens a frame that is roughly 32,000 tokens a minute, under the free tier's 50,000. A 429 or 503 doubles the interval up to 30 seconds instead of retrying at the same rate.
+
+One thing the first live run caught: a frame skipped by that interval was being handed to the gate as a `null` reading, which reset the streak and the hold on every good sample, so Decision 2 could read a sign correctly and still never speak it. Skipped frames are now marked `stale` and the loop does not pass them to the gate.
 
 That is enough because a sign is held for around a second. Sampling it twice is plenty to classify a static shape, and the confidence gate means a bad sample asks for a repeat rather than speaking. Streaming 30 frames a second would cost about fifteen times more for no extra accuracy on static signs, and would add queueing latency, which is the thing that makes a counter conversation feel broken.
 

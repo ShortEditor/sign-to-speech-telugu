@@ -81,7 +81,7 @@ The local classifier itself is arithmetic over 21 points: microseconds, not meas
 
 On the test machine used to build this (a virtual machine with software rendering, no GPU) hand detection took about 2.6 s per frame, which is why the footer shows a slow frame number in the screenshots. That number says nothing about a phone or a laptop with a real GPU.
 
-Decision 2 mode adds one network round trip per sent frame, at most 50 frames a minute (`CONFIG.d2MinIntervalMs = 1200`), with automatic backoff if the API answers 429.
+Decision 2 mode adds one network round trip per sent frame, at most about 75 frames a minute (`CONFIG.d2MinIntervalMs = 800`), with automatic backoff if the API answers 429. A rate-limited frame is not treated as a reading, so the hold and streak logic is not reset by the frames that were never sent.
 
 ## Limits of the demo
 
