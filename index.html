@@ -260,7 +260,7 @@ const CONFIG = {
   confMin: 0.62,           // below this nothing is spoken, ever
   holdMs: 260,             // a sign must stay readable this long before it counts
   holdMinFrames: 2,        // ...and for at least this many frames, on slow machines
-  cooldownMs: 1500,        // ignore the same sign again for this long
+  cooldownMs: 1500,        // ignore the SAME sign again for this long; a different sign goes straight through
   repeatAfterMs: 1800,     // hand present but unreadable this long: ask to repeat
   speechRate: 0.9,
   lang: 'en',              // 'en' | 'te'
@@ -966,7 +966,9 @@ function handleResult(res, handsPresent) {
 
   for (const k in chips) chips[k].classList.remove('pending');
 
-  if (now < cooldownUntil) {
+  // The cooldown is about the same sign, not about signing at all: a different sign read
+  // cleanly is the next word of the same line and must not wait behind the last one.
+  if (now < cooldownUntil && lastCommit && res.sign === lastCommit.id) {
     $('state').textContent = 'spoken. sign again when ready';
     return;
   }
@@ -1031,7 +1033,11 @@ async function boot() {
       minTrackingConfidence: 0.5
     });
     makeLandmarker = (delegate) => HandLandmarker.createFromOptions(fileset, opts(delegate));
+    // ?delegate=cpu is for machines with no usable GPU, where the software GL path is
+    // several times slower than the CPU one. It changes nothing about the reading.
+    const wantCpu = new URLSearchParams(location.search).get('delegate') === 'cpu';
     try {
+      if (wantCpu) throw new Error('cpu asked for');
       landmarker = await makeLandmarker('GPU');
     } catch (e) {
       usingCpu = true;
