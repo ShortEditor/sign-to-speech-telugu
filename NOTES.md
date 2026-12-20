@@ -163,3 +163,21 @@ Measured on `https://shorteditor.github.io/sign-to-speech-telugu/` in headless C
 Two things these numbers are not. The test machine has no GPU, so MediaPipe on the software GL path costs about 1,500 ms a frame; `?delegate=cpu` brings it to 34-68 ms, and every timing above was taken with that flag. And the ambiguous row was measured with `CONFIG.d2LocalSure` pushed above 1 so that a real hand photograph would take the network path: no photograph I could build is genuinely ambiguous to the geometry and still detected as a hand by MediaPipe. The round trip is real; the ambiguity is forced.
 
 Still slow, honestly: the 1.4 second sentence pause dominates a single-sign utterance. It is there so a second sign can join the line, and it is the first thing to shorten if he would rather have one sign speak at once.
+
+## The movement sign: what the footage said
+
+`fixtures/motion/` holds one JSON per real clip: MediaPipe landmarks, one row per video frame, plus the source title, URL and licence. Two are real ASL "hello" clips (Wikimedia, CC BY-SA 3.0). Five are real clips of a hand doing something else (BSL number signs named by their own movement: up and down, twisting, wiggling; CC BY 4.0). They were chosen because the movement is what the file is about, not because they are ISL.
+
+The layer (`createMotionLayer` in the classifier block) keeps 1.5 s of wrist positions and scores the path. Measured on the clips, at each clip's most sideways window:
+
+| clip | sideways/vertical | sideways travel | turns | peak wave score |
+| --- | --- | --- | --- | --- |
+| ASL hello 1 | 1.84 | 0.183 | 0 | 1.00 |
+| ASL hello 2 (small, in place) | 0.87 | 0.145 | 7 | 0.00 |
+| BSL 11, twisting | 0.87 | 0.106 | 5 | 0.00 |
+| BSL 16, up and down | 0.64 | 0.147 | 4 | 0.00 |
+| BSL 19, up and down | 0.78 | 0.119 | 3 | 0.00 |
+
+The broad wave is a clean separation. The small wave is not: it and the twisting hand both measure 0.87 sideways/vertical, and the only things left to separate them are 7 turns against 5 and 0.145 against 0.106 of the frame. An early version of this layer did catch it, with a second "shake" branch, and it also fired on BSL 19. That is overfitting a threshold to two clips, so the branch was removed and the small wave is documented as a known miss instead.
+
+The same pass found a second thing worth keeping: while the wrist is travelling more than 0.035 of the frame over the last few frames, the page now refuses to read a still shape at all. Before this, an open hand swinging into a wave was read as "wait" on the way, and committed, because a single frame of an open palm is a perfectly good open palm.

@@ -22,7 +22,8 @@ const GLOSSES = {
   MINUTE: 'just a minute',
   THANKS: 'thank you',
   HOSPITAL: 'where is the hospital',
-  WATER: 'I want water'
+  WATER: 'I want water',
+  WAVE: 'hello'
 };
 
 // Glosses that make the line a question when they are the last thing signed.

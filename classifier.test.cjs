@@ -31,8 +31,12 @@ if (!Number.isFinite(confMin)) {
   process.exit(1);
 }
 
-const factory = new Function(block + '\nreturn { createLocalBackend, readHand, SIGNS, SCORERS, FINGERS };');
-const { createLocalBackend, readHand, SIGNS } = factory();
+// The classifier now reads CONFIG.confMin, so the page's own value is handed in.
+const factory = new Function(
+  'CONFIG',
+  block + '\nreturn { createLocalBackend, readHand, SIGNS, SCORERS, FINGERS };'
+);
+const { createLocalBackend, readHand, SIGNS } = factory({ confMin });
 
 const fixture = JSON.parse(fs.readFileSync(path.join(here, 'fixtures', 'real-hands.json'), 'utf8'));
 const backend = createLocalBackend();
@@ -54,7 +58,9 @@ function line(ok, want, got, conf, note) {
   console.log(`\nreal hands  (${fixture.hands.length} photographs, threshold ${confMin})\n`);
 
   for (const hand of fixture.hands) {
-    const res = await backend.classify({ hands: [{ landmarks: hand.landmarks, score: 1 }] });
+    // A fresh backend per photograph: they are eight different hands, not one hand
+    // moving, and the motion layer would rightly call that movement.
+    const res = await createLocalBackend().classify({ hands: [{ landmarks: hand.landmarks, score: 1 }] });
     const ranked = Object.entries(res.scores).sort((a, b) => b[1] - a[1]).slice(0, 3)
       .map(([k, v]) => `${k}=${v.toFixed(2)}`).join(' ');
     // the sign must be read correctly AND clear the page's own speaking threshold,
@@ -79,11 +85,11 @@ function line(ok, want, got, conf, note) {
     y: (p.y + palm[i].y) / 2,
     z: (p.z + palm[i].z) / 2
   }));
-  const m = await backend.classify({ hands: [{ landmarks: halfway, score: 1 }] });
+  const m = await createLocalBackend().classify({ hands: [{ landmarks: halfway, score: 1 }] });
   line(m.confidence < confMin, 'silent', m.sign, m.confidence, 'half open hand must not speak');
 
   // 3. every sign must be defined exactly once, and score its own fixture highest
-  line(SIGNS.length === 8, '8 signs', SIGNS.length, 1, 'sign table');
+  line(SIGNS.length === 9, '9 signs', SIGNS.length, 1, 'sign table');
 
   console.log(`\n${pass} pass, ${fail} fail`);
   if (fail) {

@@ -7,10 +7,13 @@ No build step, no sign-up, no API key. Open the page, allow the camera, sign.
 ```
 index.html                 the whole thing, one file
 classifier.test.cjs        the classifier regression test, run with node
+motion.test.cjs            the movement test: real clips that wave, clips that must not
 sentence.test.cjs          the sentence tests: the local line and the guard on the model
 fixtures/real-hands.json   landmarks from eight real photographs, one per shape
+fixtures/motion/*.json     landmarks from seven real clips, one per movement, frame by frame
 proxy/decide.js            the Vercel function behind Gemini mode (one frame, one phrase)
 proxy/sentence.js          the Vercel function behind Gemini sentences (glosses, one line)
+harness/deployed-check.mjs drives the deployed page in headless Chrome for the timing numbers
 ```
 
 ## Run it
@@ -26,9 +29,9 @@ python3 -m http.server 8000
 
 The first load pulls two public files from a CDN: the MediaPipe hand landmarker library and its model (about 8 MB, cached after that). Nothing else leaves the machine in Local mode. Frames are processed on the device and are never uploaded.
 
-## The eight signs
+## The nine signs
 
-Hold the shape steady for about a quarter of a second, roughly a forearm from the camera, one hand.
+Hold a shape steady for about a quarter of a second, roughly a forearm from the camera, one hand. The ninth sign is a movement: wave an open hand side to side.
 
 | Hand shape | English (default) | Telugu |
 | --- | --- | --- |
@@ -40,8 +43,15 @@ Hold the shape steady for about a quarter of a second, roughly a forearm from th
 | Thumb and index tips touching, other three up | thank you | ధన్యవాదాలు |
 | Thumb and index apart (L) | where is the hospital? | ఆసుపత్రి ఎక్కడ ఉంది? |
 | Thumb and little finger up | I want water | నీళ్ళు కావాలి |
+| Open palm, waving sideways | hello | నమస్కారం |
 
-These are counter phrases shaped like signs, not full Indian Sign Language. Real ISL is two handed, moves, and carries grammar in the face and body. This reads eight static one hand shapes and nothing else.
+These are counter phrases shaped like signs, not full Indian Sign Language. Real ISL is two handed, moves, and carries grammar in the face and body. This reads eight still one hand shapes and one movement, and nothing else.
+
+**The one movement sign, honestly.** A wave is not a hand shape: the same open palm that means "wait" when it is held still means "hello" when it is swinging. So the page keeps the last 1.5 seconds of wrist positions and scores the path: how far it travelled sideways, how far up and down, how many times it turned. A broad wave passes when the sideways path is at least 1.1 times the vertical path and it has turned at least once. A still hand never passes, and neither does a hand moving up and down or twisting: `node motion.test.cjs` replays seven real clips and shows a peak score of 1.00 on the real ASL hello, 0.00 on all five clips of other movements, and 0.00 on every still photograph.
+
+A **small wave made in place is not detected**, and that is a decision, not an oversight. On the two real hello clips, the small wave measures a sideways/vertical ratio of 0.87 with 7 turns and 0.145 of the frame of travel; a twisting hand measures 0.87 with 5 turns and 0.106. Those two sit on top of each other, so no threshold separates them with a margin worth trusting across people. The rule that only catches the broad wave ships, and the second hello clip stays in the fixtures as a known miss so nobody can quietly claim otherwise later.
+
+While a hand is travelling the page does not read a still shape at all: a shape seen mid move is the hand on its way somewhere, not a sign.
 
 ## Sentences
 
@@ -90,6 +100,7 @@ That is eight photographs, not a signer study. It is a regression test, so a cha
 - The pinch sign (thank you) depends on the distance between two fingertips, so it drifts with camera angle.
 - Two signs in a row work: sign, drop the hand, sign again. A held sign is not repeated.
 - Latency, and why the mode is built this way: the first version sent a 480-pixel full frame every 0.8 seconds and waited for the round trip before it would speak, so every sign paid the network even when the geometry had already read it. Now the device reads every frame and the network is only asked when the device is unsure. What that changed, measured on the deployed page: the frame that goes out is 7 KB instead of 30 KB, and a clear sign costs zero bytes and zero round trips. The numbers and how they were measured are in NOTES.md.
+- Movement: `node motion.test.cjs` runs 11 assertions over seven real clips and eight still photographs, including the known miss above, and refuses to let a still hand be read as a wave.
 - Sentences: `node sentence.test.cjs` runs 22 assertions over the local join and the guard on the model answer, including a model answer that invents water when water was not signed, one that drops a sign, one that reorders them, one that adds one, and a Telugu one that does the same. It also checks that the proxy's gloss list and the page's sign table are identical, that no key is anywhere in what ships, and that the page never describes itself as translating sign language.
 - The Gemini sentence call is a real call, checked against the live proxy on 2026-12-20: `["WAIT","HELP"]` came back "Please wait, I need help." in about 0.6 s, `["THANKS","HOSPITAL"]` "Thank you, where is the hospital?", and in Telugu `["WATER"]` "నాకు నీళ్లు కావాలి." and `["HOSPITAL"]` "ఆసుపత్రి ఎక్కడ?". The first model tried, `gemini-3.8-flash`, took 40 seconds to answer the same question, which is why the proxy asks a lite flash model and gives each attempt 12 seconds.
 - Continuous fluent signing does not work and is not claimed. Sign to sign transitions will mislabel; a real sequence model is needed.
@@ -105,7 +116,7 @@ Decision 2 mode adds one network round trip per sent frame, at most about 75 fra
 
 ## Limits of the demo
 
-- Eight signs, one hand, static shapes, no motion, no grammar, no fingerspelling.
+- Nine signs: eight still shapes and one movement (a broad wave). No grammar, no fingerspelling, no two handed signs, nothing that needs the face.
 - The sentence is a line built from glosses, not a translation of what the person meant. The guard checks signs, not nuance: a model line can still be worded in a way the signs only partly support, which is why the glosses stay on screen next to it.
 - Telugu sentence quality from the lite model varies. When it is wrong, the local Telugu line, which is the Telugu phrases of the signs that were made, is what you get.
 - No signer independence testing. Checked against eight photographs, not a corpus of signers.

@@ -176,11 +176,14 @@
       <details>
         <summary>What it recognises, and what it does not</summary>
         <div class="body">
-          Eight static hand shapes, one hand, held steady for about a quarter second. Each one is a counter
-          phrase shaped like a sign. These are sign-inspired counter phrases, not full Indian Sign Language:
-          real ISL is grammar-heavy, two-handed and moves. Signs that needed motion or the face (the nodding
-          fist for "yes", the two-handed "help" and "name") are approximated here or left out on purpose, so
-          nothing is spoken that was not actually signed.
+          Nine signs, one hand. Eight are still shapes held for about a quarter second; the ninth is a
+          movement, an open hand waving, read from where the hand goes over the last second and a half.
+          Each one is a counter phrase shaped like a sign. These are sign-inspired counter phrases, not full
+          Indian Sign Language: real ISL is grammar-heavy, two-handed and moves. Signs that needed the face
+          (the nodding fist for "yes", a head shake for "no") or a second hand (the two-handed "help" and
+          "name") are approximated here or left out on purpose, so nothing is spoken that was not actually
+          signed. A small wave made in place is not recognised either: measured against real footage it sits
+          too close to a twisting hand to tell apart safely, so only a broad wave is read.
           <table>
             <tr><td>Open palm, fingers up</td><td class="te">ఆగండి</td><td>wait</td></tr>
             <tr><td>Fist</td><td class="te">సహాయం కావాలి</td><td>I need help</td></tr>
@@ -190,6 +193,7 @@
             <tr><td>Thumb and index tips touching</td><td class="te">ధన్యవాదాలు</td><td>thank you</td></tr>
             <tr><td>Thumb + index apart (L)</td><td class="te">ఆసుపత్రి ఎక్కడ ఉంది?</td><td>where is the hospital?</td></tr>
             <tr><td>Thumb + little finger</td><td class="te">నీళ్ళు కావాలి</td><td>I want water</td></tr>
+            <tr><td>Open palm, waving sideways</td><td class="te">నమస్కారం</td><td>hello</td></tr>
           </table>
           <p style="margin-top:14px"><b>Sentences.</b> Signs are collected into a sequence. When you stop
           signing for a moment the page turns that sequence into one spoken line and writes it in the
@@ -325,7 +329,10 @@ const SIGNS = [
   { id:'MINUTE',  te:'ఒక్క నిమిషం',             roman:'okka nimisham',            en:'one minute',            say:'just a minute',          gloss:'just a minute', shape:'index up' },
   { id:'THANKS',  te:'ధన్యవాదాలు',             roman:'dhanyavaadaalu',           en:'thank you',             say:'thank you',              gloss:'thank you', shape:'thumb on index' },
   { id:'HOSPITAL',te:'ఆసుపత్రి ఎక్కడ ఉంది?',    roman:'aasupatri ekkada undi?',   en:'where is the hospital?', say:'where is the hospital',  gloss:'hospital', shape:'L', q:true },
-  { id:'WATER',   te:'నీళ్ళు కావాలి',           roman:'neellu kavali',            en:'I want water',          say:'I want water',           gloss:'water', shape:'thumb + pinky' }
+  { id:'WATER',   te:'నీళ్ళు కావాలి',           roman:'neellu kavali',            en:'I want water',          say:'I want water',           gloss:'water', shape:'thumb + pinky' },
+  // The one sign that is a movement rather than a shape: an open hand swinging side
+  // to side. It is read from the wrist's path over the last second, not from a frame.
+  { id:'WAVE',    te:'నమస్కారం',               roman:'namaskaram',               en:'hello',                 say:'hello',                  gloss:'hello', shape:'open palm, waving', motion:true }
 ];
 
 const FINGERS = {
@@ -399,23 +406,123 @@ const SCORERS = {
   WATER:    (f) => f.ext.thumb * f.ext.pinky * (1 - f.ext.index) * (1 - f.ext.middle) * (1 - f.ext.ring)
 };
 
+/**
+ * Movement, read over time instead of from one frame.
+ *
+ * A wave is not a hand shape: the same open palm that means "wait" when it is held still
+ * means "hello" when it is swinging. So the last second and a half of wrist positions is
+ * kept, and a movement sign is scored from that path:
+ *
+ *   pathX   total distance the wrist travelled sideways
+ *   pathY   total distance it travelled up and down
+ *   flips   how many times it changed direction sideways
+ *
+ * Only a broad wave passes: the hand travels sideways much further than it travels up
+ * and down. That is what keeps a hand moving up and down, or a hand twisting, from being
+ * read as a wave. fixtures/motion/ is the evidence: two real ASL hello clips and five
+ * real clips of other movements.
+ *
+ * A small wave made in place is NOT detected, on purpose. Measured on the clips, that
+ * wave (ratio 0.87, 7 turns, 0.145 of the frame sideways) sits almost on top of a
+ * twisting hand (ratio 0.87, 5 turns, 0.106). No threshold separates those two with a
+ * margin worth trusting across people, so the narrow rule that only catches the broad
+ * wave ships and the small one is a known miss, said out loud in the README.
+ */
+const MOTION = { windowMs: 1500, deadband: 0.004, minSamples: 6, moveGate: 0.035 };
+
+function createMotionLayer() {
+  const buf = [];
+  let last = 0;
+
+  function push(sample) {
+    if (last && sample.t <= last) sample.t = last + 1;
+    last = sample.t;
+    buf.push(sample);
+    while (buf.length && sample.t - buf[0].t > MOTION.windowMs) buf.shift();
+    if (buf.length > 150) buf.shift();
+  }
+  function reset() { buf.length = 0; last = 0; }
+
+  function stats() {
+    if (buf.length < MOTION.minSamples) return null;
+    let pathX = 0, pathY = 0, flips = 0, dir = 0;
+    for (let i = 1; i < buf.length; i++) {
+      const dx = buf[i].wrist.x - buf[i - 1].wrist.x;
+      const dy = buf[i].wrist.y - buf[i - 1].wrist.y;
+      pathX += Math.abs(dx);
+      pathY += Math.abs(dy);
+      if (Math.abs(dx) < MOTION.deadband) continue;
+      const d = dx > 0 ? 1 : -1;
+      if (dir && d !== dir) flips++;
+      dir = d;
+    }
+    return { pathX, pathY, flips, last: buf[buf.length - 1] };
+  }
+
+  // 0..1: how much this path looks like an open hand waving
+  function wave() {
+    const st = stats();
+    if (!st) return 0;
+    const open = clamp01((st.last.fourMin - 0.35) / 0.30) * clamp01((0.55 - st.last.pinch) / 0.30);
+    const ratio = st.pathX / Math.max(st.pathY, 1e-6);
+    const sweep = clamp01((st.pathX - 0.10) / 0.10) * clamp01((ratio - 1.10) / 0.40) * clamp01(st.flips / 1);
+    return open * sweep;
+  }
+
+  // True while the hand is clearly travelling. A still shape read mid move is not a
+  // reading: it is the hand on its way to somewhere else, and it must not speak.
+  function moving() {
+    if (buf.length < 3) return false;
+    const a = buf[Math.max(0, buf.length - 6)];
+    const b = buf[buf.length - 1];
+    return Math.max(Math.abs(b.wrist.x - a.wrist.x), Math.abs(b.wrist.y - a.wrist.y)) > MOTION.moveGate;
+  }
+
+  return { push, reset, wave, moving, size: () => buf.length };
+}
+
 function createLocalBackend() {
+  const motion = createMotionLayer();
   return {
     name: 'local geometry',
+    reset() { motion.reset(); },
     // Synchronous work, wrapped in a promise so both backends look the same.
     async classify(input) {
       const hands = (input && input.hands) || [];
       if (!hands.length) {
+        motion.reset();
         return { sign: null, confidence: 0, scores: {}, reason: 'no hand in view' };
       }
       // biggest hand wins if two are visible
       const hand = hands.slice().sort((a, b) => (b.score || 0) - (a.score || 0))[0];
       const f = readHand(hand.landmarks);
+      motion.push({
+        t: typeof input.now === 'number' ? input.now : Date.now(),
+        wrist: hand.landmarks[0],
+        ext: f.ext, pinch: f.pinch, fourMin: f.fourMin, palm: f.palm
+      });
 
       const scores = {};
-      for (const s of SIGNS) scores[s.id] = clamp01(SCORERS[s.id](f));
+      for (const s of SIGNS) {
+        if (!SCORERS[s.id]) continue;          // movement signs are scored from the path
+        scores[s.id] = clamp01(SCORERS[s.id](f));
+      }
 
-      const ranked = Object.entries(scores).sort((a, b) => b[1] - a[1]);
+      // A finished movement is a whole sign, so it is not held for a quarter second again.
+      const wave = motion.wave();
+      scores.WAVE = wave;
+      if (wave >= CONFIG.confMin) {
+        motion.reset();
+        return { sign: 'WAVE', confidence: wave, scores, settled: true, reason: 'open hand waving, read over the last second' };
+      }
+      // While the hand is travelling, a shape is not a reading.
+      if (motion.moving()) {
+        return { sign: null, confidence: 0, scores, stale: true, reason: 'hand moving, not a still shape' };
+      }
+
+      const ranked = Object.entries(scores)
+        .filter(([id]) => !!SCORERS[id])
+        .sort((a, b) => b[1] - a[1]);
       const [bestId, best] = ranked[0];
       const second = ranked[1] ? ranked[1][1] : 0;
       // confidence = how well the winner fits, and how far it beats the runner up.
@@ -650,7 +757,8 @@ const INVENTED_WORDS = {
   MINUTE:   ['minute', 'నిమిషం'],
   THANKS:   ['thank', 'ధన్యవాదాలు'],
   HOSPITAL: ['hospital', 'ఆసుపత్రి', 'హాస్పిటల్'],
-  WATER:    ['water', 'నీళ్ళు', 'నీళ్లు', 'నీరు']
+  WATER:    ['water', 'నీళ్ళు', 'నీళ్లు', 'నీరు'],
+  WAVE:     ['hello', 'hi', 'నమస్కారం']
 };
 
 function signById(id) {
@@ -1111,7 +1219,7 @@ async function loop(ts) {
     }
 
     try {
-      const res = await activeBackend.classify({ hands, options: SIGNS, frame: video });
+      const res = await activeBackend.classify({ hands, options: SIGNS, frame: video, now: performance.now() });
       if (!res.stale) handleResult(res, hands.length > 0);   // a rate-limited frame carries no new reading
     } catch (e) {
       $('state').textContent = /429|too many/.test(e.message)
@@ -1151,7 +1259,7 @@ function setMode(mode) {
       ? 'no key yet, nothing is sent'
       : usingBuiltInKey()
         ? 'frame sent to gemini-decision-2 on the key built into this page'
-        : 'frame plus the eight signs sent to gemini-decision-2 on your key';
+        : 'frame plus the sign list sent to gemini-decision-2 on your key';
     $('keyfield').placeholder = usingBuiltInKey()
       ? 'built-in key in use · paste your own to override'
       : 'Paste your Gemini API key';
